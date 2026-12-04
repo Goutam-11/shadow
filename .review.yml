@@ -1,0 +1,23 @@
+# shadow's own review config. Also the reference example for other repos.
+version: 1
+model: kimi-k3
+review:
+  skipDrafts: true
+  instructions: |
+    TypeScript on Bun. Zero runtime dependencies beyond package.json; prefer node: builtins
+    and plain functions. Never suggest a framework or a new dependency without a stated reason.
+    docs/PLAN.md §1 is the contract: do not propose changes that contradict a D row.
+  ignore:
+    - "docs/**"
+    - "**/*.lock"
+    - "dist/**"
+  rules: {}
+tools:
+  eslint: off   # no eslint config yet; tsc is the gate
+  ruff: auto
+  mypy: false
+  semgrep: true
+  gitleaks: true
+budget:
+  maxRequestsPerHour: 40
+  maxInlineComments: 20

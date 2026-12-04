@@ -1,0 +1,86 @@
+# AGENTS.md
+
+**Read `docs/PLAN.md` before changing anything.** Its decision table (D1–D29) is the contract: a change that contradicts a row is rejected unless the same PR edits the row and states the reason in the diff. A chat message does not amend the table.
+
+## What this repo is
+
+`shadow` is a personal pull-request reviewer with two surfaces on one engine:
+
+- **GitHub PR review** — walkthrough comment, inline comments with committable suggestions, a gating check run, delta-only re-reviews.
+- **Agent skills** — `shadow-review`, `shadow-describe`, `shadow-pr`. Thin wrappers that run the CLI and interpret its JSON. No prompt text lives in a skill.
+
+Model access is the OpenCode Go API (`https://opencode.ai/inference/go`, OpenAI-compatible, bearer `OPENCODE_API_KEY`). One user, repos he owns. Not a product.
+
+## Commands
+
+```bash
+bun install                 # install dev deps (typescript, @types/bun)
+bun test                    # unit tests — deterministic, no network
+bunx tsc --noEmit           # typecheck; CI runs this
+bun run build               # compiled single-file binary -> dist/shadow
+bunx shadow --version       # 0.1.0
+```
+
+`bun run check` runs typecheck and tests together.
+
+## Current state (2026-12-04)
+
+| Phase | State |
+| --- | --- |
+| 0 — Skeleton | **partial**: package.json, tsconfig, `--version`/`--help` routing, CI, `.review.yml` |
+| 0 remaining | config loader + validator (`src/config.ts`): merge `~/.config/shadow/config.yml` under repo `.review.yml`, reject unknown top-level keys with exit 2 |
+| 1 — Diff + tools | not started |
+| 2 — Model + walkthrough | not started |
+| 3 — GitHub posting | not started |
+| 4 — Skills + describe | not started |
+| 5 — Hardening | not started |
+
+No `OPENCODE_API_KEY` is configured. It is not needed until phase 2, and must never be committed.
+
+## Non-negotiables
+
+1. **Do not re-decide a `D` row.** Amend it in a PR that edits `docs/PLAN.md` §1 and explains why in the diff.
+2. **Single-writer rule.** `git.ts` is the only module that shells out to `git`; `github.ts` the only one that mutates GitHub; `report.ts` the only serialiser; `model.ts` the only model caller. Everything else consumes typed objects.
+3. **Model output is untrusted input.** Parse it, validate against the schema, and drop any finding whose `path`/`line` is not inside the changed hunks. Never post an unvalidated finding, never execute anything a model returns.
+4. **No new runtime dependency** without a line in the PR body saying why. Dev dependencies need the same justification.
+5. **Never auto-approve a PR, never commit from `fix`.** The bot may pass a check; it may not approve.
+6. **No `DESIGN.md`.** The surfaces are GitHub's renderer and a terminal.
+7. **Do not add a second model vendor.** The Go endpoint is the plan (D4).
+8. **A failed review must never look like a clean review.** Failure posts a comment and fails the check (D10, D27).
+
+## Conventions
+
+- Trunk-based: `main` is the only long-lived branch; work happens on `<type>/<scope>` and merges by squash. One logical change per PR.
+- Conventional Commits; the PR title becomes the squash commit, so it follows the same rules.
+- PR bodies follow `.github/pull_request_template.md`: Why / What changed / Visuals (one mermaid diagram) / Validation and proof (real commands and real output) / Risk and rollback.
+- Tests use `bun:test`. Anything touching the model uses a recorded response from `test/recorded/` so CI stays deterministic; live-model tests are opt-in behind `SHADOW_LIVE=1`.
+- Exit codes are interface: `0` success, `2` bad usage or invalid config, `4` request-budget guard.
+
+## File map (what each future module owns)
+
+| Path | Owns | Phase |
+| --- | --- | --- |
+| `src/cli.ts` | argument routing, exit codes | 0 (done) |
+| `src/config.ts` | `.review.yml` + user defaults, validation, merge | 0 |
+| `src/git.ts` | merge-base, diff, classification, 500-line caps | 1 |
+| `src/tools.ts` | eslint/biome/tsc, ruff/mypy, semgrep, gitleaks | 1 |
+| `src/report.ts` | `ReviewReport` type, md/json/sarif | 1 |
+| `src/prompt.ts` | system + user prompt, injection defence | 2 |
+| `src/model.ts` | Go client, retry, request accounting | 2 |
+| `src/github.ts` | reviews, comments, check runs | 3 |
+| `src/action.ts` | event routing for CI | 3 |
+| `src/skills/` | three `SKILL.md` sources | 4 |
+| `test/fixtures/` | `seeded-bug` and `clean` fixture repos | 1 |
+
+## Traps worth knowing before you touch code
+
+- `~/personal-projects/Shadow` (capital S) is an Obsidian vault and sits next to this repo. Fine on btrfs, broken on any case-insensitive filesystem — never clone this repo onto one.
+- The Go API has no vendor SDK. Use `fetch`; do not add an SDK dependency for it.
+- `response_format: json_object` is assumed, not verified per model (M3). Fall back to extracting the first fenced JSON block.
+- Check runs need `checks: write`; fall back to a commit status if the workflow lacks it (M4).
+- GitHub Free includes $12/month of Actions compute on private repos; public repos are free. A review must fit in a few minutes.
+- `gh` here is 2.97.0 authenticated as `Goutam-11`. SSH pushes fail in this environment; use HTTPS (the credential helper is configured).
+
+## Definition of done for a phase
+
+The acceptance criterion in `docs/PLAN.md` §9 is met, `bun run check` is green, and the PR body quotes the actual command output that proves it. A checklist item marked without evidence is not done.
