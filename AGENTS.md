@@ -19,7 +19,6 @@ bun test                    # unit tests — deterministic, no network
 bunx tsc --noEmit           # typecheck; CI runs this
 bun run build               # compiled single-file binary -> dist/shadow
 bun src/cli.ts --version    # 0.1.0 — the fresh-checkout check
-bunx shadow --version       # 0.1.0 after `bun link`; bunx does not self-link this package
 bun src/cli.ts config check # resolved config + the source of each value
 ```
 
@@ -81,6 +80,7 @@ No `OPENCODE_API_KEY` is configured. It is not needed until phase 2, and must ne
 - `response_format: json_object` is assumed, not verified per model (M3). Fall back to extracting the first fenced JSON block.
 - Check runs need `checks: write`; fall back to a commit status if the workflow lacks it (M4).
 - GitHub Free includes $12/month of Actions compute on private repos; public repos are free. A review must fit in a few minutes.
+- `bunx shadow` is a consumer-installed check, not a fresh-checkout check: `bunx` looks in the current project's `node_modules/.bin` or the registry. In this checkout use `bun src/cli.ts --version`; the installed binary is `shadow --version`.
 - `gh` here is 2.97.0 authenticated as `Goutam-11`. SSH pushes fail in this environment; use HTTPS (the credential helper is configured).
 
 ## Definition of done for a phase
