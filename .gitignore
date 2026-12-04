@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.shadow/
+*.log
+.env
+.env.*
