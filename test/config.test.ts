@@ -1,0 +1,182 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { ConfigError, loadConfig, sourceOf } from "../src/config.ts";
+
+const scratchDirs: string[] = [];
+
+interface Scratch {
+  root: string;
+  cwd: string;
+  home: string;
+}
+
+function scratch(): Scratch {
+  const root = mkdtempSync(join(tmpdir(), "shadow-config-"));
+  scratchDirs.push(root);
+  const cwd = join(root, "repo");
+  const home = join(root, "home");
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  return { root, cwd, home };
+}
+
+function write(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+function repoFile(env: Scratch, text: string): void {
+  write(join(env.cwd, ".review.yml"), text);
+}
+
+function userFile(env: Scratch, text: string): void {
+  write(join(env.home, ".config", "shadow", "config.yml"), text);
+}
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("loadConfig", () => {
+  test("missing files are not an error and defaults are used", () => {
+    const env = scratch();
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+
+    expect(loaded.files.repo.found).toBe(false);
+    expect(loaded.files.user.found).toBe(false);
+    expect(loaded.config.version).toBe(1);
+    expect(loaded.config.model).toBe("kimi-k3");
+    expect(loaded.config.review.skipDrafts).toBe(true);
+    expect(loaded.config.tools.semgrep).toBe("on");
+    expect(loaded.config.budget.maxInlineComments).toBe(20);
+    expect(sourceOf(loaded, ["model"])).toBe("default");
+  });
+
+  test("repo value beats the user value and every value records its source", () => {
+    const env = scratch();
+    userFile(env, "model: user-model\nbudget:\n  maxInlineComments: 5\n");
+    repoFile(env, "model: repo-model\n");
+
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+
+    expect(loaded.config.model).toBe("repo-model");
+    expect(loaded.config.budget.maxInlineComments).toBe(5);
+    expect(sourceOf(loaded, ["model"])).toBe("repo");
+    expect(sourceOf(loaded, ["budget", "maxInlineComments"])).toBe("user");
+    expect(sourceOf(loaded, ["version"])).toBe("default");
+    expect(loaded.files.repo.found).toBe(true);
+    expect(loaded.files.user.found).toBe(true);
+  });
+
+  test("deep merge preserves untouched user keys and replaces arrays wholesale", () => {
+    const env = scratch();
+    userFile(
+      env,
+      [
+        "review:",
+        "  instructions: user text",
+        "  ignore: [\"a/**\"]",
+        "  rules:",
+        "    \"ruff/F401\": off",
+        "    \"mypy/arg-type\": off",
+        "",
+      ].join("\n"),
+    );
+    repoFile(
+      env,
+      ["review:", "  ignore: [\"b/**\"]", "  rules:", "    \"ruff/F401\": on", ""].join("\n"),
+    );
+
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+
+    expect(loaded.config.review.instructions).toBe("user text");
+    expect(loaded.config.review.ignore).toEqual(["b/**"]);
+    expect(loaded.config.review.rules["ruff/F401"]).toBe("on");
+    expect(loaded.config.review.rules["mypy/arg-type"]).toBe("off");
+    expect(sourceOf(loaded, ["review", "ignore"])).toBe("repo");
+    expect(sourceOf(loaded, ["review", "instructions"])).toBe("user");
+    expect(sourceOf(loaded, ["review", "rules", "mypy/arg-type"])).toBe("user");
+  });
+
+  test("normalizes tool booleans and rule toggles to on/off/auto", () => {
+    const env = scratch();
+    repoFile(
+      env,
+      [
+        "tools:",
+        "  eslint: false",
+        "  semgrep: true",
+        "  ruff: auto",
+        "review:",
+        "  rules:",
+        "    \"ruff/F401\": off",
+        "",
+      ].join("\n"),
+    );
+
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+
+    expect(loaded.config.tools.eslint).toBe("off");
+    expect(loaded.config.tools.semgrep).toBe("on");
+    expect(loaded.config.tools.ruff).toBe("auto");
+    expect(loaded.config.tools.biome).toBe("auto");
+    expect(loaded.config.review.rules["ruff/F401"]).toBe("off");
+  });
+
+  test("an unknown top-level key is an error that names the key", () => {
+    const env = scratch();
+    repoFile(env, "modl: kimi-k3\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(ConfigError);
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/"modl"/);
+  });
+
+  test("an unknown nested key is an error that names the full path", () => {
+    const env = scratch();
+    repoFile(env, "review:\n  ignor: []\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/review\.ignor/);
+  });
+
+  test("version must be 1", () => {
+    const env = scratch();
+    repoFile(env, "version: 2\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/version must be 1/);
+  });
+
+  test("model must be a string", () => {
+    const env = scratch();
+    repoFile(env, "model: 7\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/model must be a string/);
+  });
+
+  test("review.ignore must be an array of strings", () => {
+    const env = scratch();
+    repoFile(env, "review:\n  ignore: \"docs/**\"\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(
+      /review\.ignore must be an array of strings/,
+    );
+  });
+
+  test("budget.maxInlineComments must be a number", () => {
+    const env = scratch();
+    repoFile(env, "budget:\n  maxInlineComments: many\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(
+      /budget\.maxInlineComments must be a number/,
+    );
+  });
+
+  test("malformed YAML is reported as a ConfigError, not a raw parser error", () => {
+    const env = scratch();
+    repoFile(env, "version: 1\nreview: [unclosed\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(ConfigError);
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/invalid YAML/);
+  });
+});

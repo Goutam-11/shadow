@@ -18,7 +18,9 @@ bun install                 # install dev deps (typescript, @types/bun)
 bun test                    # unit tests — deterministic, no network
 bunx tsc --noEmit           # typecheck; CI runs this
 bun run build               # compiled single-file binary -> dist/shadow
-bunx shadow --version       # 0.1.0
+bun src/cli.ts --version    # 0.1.0 — the fresh-checkout check
+bunx shadow --version       # 0.1.0 after `bun link`; bunx does not self-link this package
+bun src/cli.ts config check # resolved config + the source of each value
 ```
 
 `bun run check` runs typecheck and tests together.
@@ -27,8 +29,8 @@ bunx shadow --version       # 0.1.0
 
 | Phase | State |
 | --- | --- |
-| 0 — Skeleton | **partial**: package.json, tsconfig, `--version`/`--help` routing, CI, `.review.yml` |
-| 0 remaining | config loader + validator (`src/config.ts`): merge `~/.config/shadow/config.yml` under repo `.review.yml`, reject unknown top-level keys with exit 2 |
+| 0 — Skeleton | **done**: package.json, tsconfig, `--version`/`--help` and per-command help, layered config loader (`src/config.ts`), CI, `.review.yml` |
+| 0 remaining | — |
 | 1 — Diff + tools | not started |
 | 2 — Model + walkthrough | not started |
 | 3 — GitHub posting | not started |
