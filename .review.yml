@@ -7,6 +7,10 @@ review:
     TypeScript on Bun. Zero runtime dependencies beyond package.json; prefer node: builtins
     and plain functions. Never suggest a framework or a new dependency without a stated reason.
     docs/PLAN.md §1 is the contract: do not propose changes that contradict a D row.
+    The review workflow's guard job blocks fork PRs before the review job runs; executing
+    same-repo PR code with the repo token is intentional (D6, one owner). Event fields reach
+    shell steps through env vars, never through string interpolation. Do not report those as
+    security findings.
   ignore:
     - "docs/**"
     - "**/*.lock"

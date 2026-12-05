@@ -1,0 +1,18 @@
+{
+  "generated": "2026-12-05T19:25:00+05:30",
+  "sections": [
+    {
+      "id": "mockups",
+      "label": "Mockups",
+      "groups": [
+        {
+          "slug": "shadow-logo",
+          "files": [
+            { "label": "index.html", "path": "mockups/shadow-logo/index.html" },
+            { "label": "shadow-mark.svg", "path": "mockups/shadow-logo/shadow-mark.svg" }
+          ]
+        }
+      ]
+    }
+  ]
+}

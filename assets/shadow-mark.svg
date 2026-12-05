@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">shadow</title>
+  <desc id="desc">An eclipse: a dark disc with a warm crescent, the one thing to fix.</desc>
+  <defs>
+    <clipPath id="disc">
+      <circle cx="32" cy="32" r="25"/>
+    </clipPath>
+  </defs>
+  <circle cx="32" cy="32" r="25" fill="#161b22"/>
+  <g clip-path="url(#disc)">
+    <circle cx="42" cy="24" r="21" fill="#f0b35b"/>
+  </g>
+  <circle cx="32" cy="32" r="25" fill="none" stroke="#8b949e" stroke-width="1.25"/>
+</svg>

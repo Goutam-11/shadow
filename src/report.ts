@@ -126,6 +126,232 @@ export function serialiseReport(report: ReviewReport, format: ReportFormat): str
   return format === "json" ? JSON.stringify(report, null, 2) : toMarkdown(report);
 }
 
+/**
+ * Markers are the state store (D11). They are part of the GitHub interface and
+ * therefore live with the serialisers, which are the only code allowed to
+ * produce comment bodies.
+ */
+export const REVIEW_MARKER_PREFIX = "<!-- shadow:review v1 sha=";
+export const ERROR_MARKER_PREFIX = "<!-- shadow:error v1 sha=";
+export const FINDING_MARKER_PREFIX = "<!-- shadow:f=";
+export const FIXED_MARKER_PREFIX = "<!-- shadow:fixed sha=";
+export const SHADOW_LOGO_URL =
+  "https://raw.githubusercontent.com/Goutam-11/shadow/main/assets/shadow-mark.svg";
+
+/** One brand line for every comment type. */
+export function brandLine(): string {
+  return `<img src="${SHADOW_LOGO_URL}" width="16" height="16" alt=""> **shadow**`;
+}
+
+export function reviewMarker(headSha: string): string {
+  return `${REVIEW_MARKER_PREFIX}${headSha} -->`;
+}
+
+export function errorMarker(headSha: string): string {
+  return `${ERROR_MARKER_PREFIX}${headSha} -->`;
+}
+
+export function findingMarker(id: string): string {
+  return `${FINDING_MARKER_PREFIX}${id} -->`;
+}
+
+export function fixedMarker(headSha: string): string {
+  return `${FIXED_MARKER_PREFIX}${headSha} -->`;
+}
+
+export interface WalkthroughDelta {
+  kind: "delta" | "full";
+  commits?: number;
+  since?: string;
+  reason?: "force-push" | "rerun" | "initial";
+}
+
+export interface WalkthroughExtras {
+  marker: string;
+  delta?: WalkthroughDelta;
+  /** Findings whose inline post failed; listed so they are never lost. */
+  inlineFailures?: readonly Finding[];
+  /** Findings past the inline noise cap, listed collapsed. */
+  extraFindings?: readonly Finding[];
+  warnings?: readonly string[];
+}
+
+/**
+ * The walkthrough comment. Unlike the CLI's markdown, findings stay out of the
+ * body: they are posted inline. Only findings that could not be posted inline,
+ * or that exceeded the noise cap, appear here.
+ */
+export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtras): string {
+  const counts = report.summary.counts;
+  const heading =
+    SEVERITY_ORDER.filter((severity) => counts[severity] > 0)
+      .map((severity) => `${counts[severity]} ${severity}${counts[severity] === 1 ? "" : "s"}`)
+      .join(" · ") || "clean";
+
+  const lines: string[] = [
+    extras.marker,
+    brandLine(),
+    "",
+    `## shadow review — ${heading}`,
+    "",
+    `> ${report.summary.oneLine}`,
+    "",
+    `**Effort ${report.summary.effort}/5** · ${report.diff.filesReviewed} files reviewed · ` +
+      `${report.diff.filesSkipped.length} skipped` +
+      (report.model === null
+        ? " · deterministic tools only"
+        : ` · \`${report.model.id}\` · ${formatTokens(report.model.inputTokens)} in / ${formatTokens(report.model.outputTokens)} out`),
+    "",
+  ];
+
+  if (extras.delta !== undefined) lines.push(deltaLine(extras.delta), "");
+
+  if (report.walkthrough.files.length > 0) {
+    lines.push(
+      `<details><summary>Walkthrough — ${report.walkthrough.files.length} file${report.walkthrough.files.length === 1 ? "" : "s"}</summary>`,
+      "",
+      "| File | What it does | Risk |",
+      "| --- | --- | --- |",
+    );
+    for (const file of report.walkthrough.files) {
+      lines.push(`| \`${file.path}\` | ${escapeCell(file.purpose)} | ${file.risk} |`);
+    }
+    lines.push("", "```mermaid", report.walkthrough.diagram, "```", "");
+    if (report.diff.filesSkipped.length > 0) {
+      lines.push(
+        `**Skipped:** ${report.diff.filesSkipped
+          .map((file) => `${file.path} (${file.reason})`)
+          .join(", ")}`,
+        "",
+      );
+    }
+    if (report.diff.truncated.length > 0) {
+      lines.push(
+        `**Truncated:** ${report.diff.truncated
+          .map((file) => `${file.path} — ${file.keptLines} of ${file.totalLines} changed lines kept`)
+          .join(", ")}`,
+        "",
+      );
+    }
+    if (report.walkthrough.risks.length > 0) {
+      lines.push("**Notes**", "", ...report.walkthrough.risks.map((risk) => `- ${risk}`), "");
+    }
+    lines.push("</details>", "");
+  } else {
+    // The mermaid block is always present, even for a docs-only diff.
+    lines.push("```mermaid", report.walkthrough.diagram, "```", "");
+  }
+
+  if (extras.warnings !== undefined && extras.warnings.length > 0) {
+    lines.push("**Warnings**", "", ...extras.warnings.map((warning) => `- ${warning}`), "");
+  }
+
+  if (extras.extraFindings !== undefined && extras.extraFindings.length > 0) {
+    lines.push(
+      `<details><summary>${extras.extraFindings.length} more finding${extras.extraFindings.length === 1 ? "" : "s"} (not posted inline)</summary>`,
+      "",
+      ...extras.extraFindings.map(
+        (finding) =>
+          `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}`,
+      ),
+      "",
+      "</details>",
+      "",
+    );
+  }
+
+  if (extras.inlineFailures !== undefined && extras.inlineFailures.length > 0) {
+    lines.push(
+      `**${extras.inlineFailures.length} inline comment${extras.inlineFailures.length === 1 ? "" : "s"} could not be posted.** The findings are listed here so none are lost.`,
+      "",
+      ...extras.inlineFailures.map(
+        (finding) =>
+          `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}\n  ${finding.body.replace(/\n/g, "\n  ")}`,
+      ),
+      "",
+    );
+  }
+
+  lines.push("<sub>Reply `@shadow review` to re-run.</sub>");
+  return lines.join("\n").trimEnd();
+}
+
+/** One inline review comment with the stable finding marker. */
+export function renderInlineComment(finding: Finding): string {
+  const parts = [`**${finding.severity} · ${finding.category}** — ${finding.title}`, "", finding.body.trim()];
+  if (finding.suggestion !== undefined) {
+    parts.push("", "```suggestion", finding.suggestion.replacement, "```");
+  }
+  parts.push("", findingMarker(finding.id));
+  return parts.join("\n");
+}
+
+export function renderFailureComment(input: { headSha: string; message: string }): string {
+  return [
+    errorMarker(input.headSha),
+    brandLine(),
+    "",
+    "## shadow could not review this PR",
+    "",
+    `> ${input.message}`,
+    "",
+    "Nothing was checked. Fix the failure and push again, or reply `@shadow review`.",
+  ].join("\n");
+}
+
+export function renderResolvedFailureComment(input: {
+  headSha: string;
+  resolvedSha: string;
+}): string {
+  return [
+    errorMarker(input.headSha),
+    brandLine(),
+    "",
+    "## shadow recovered",
+    "",
+    `The previous failure was resolved by the review at \`${shortSha(input.resolvedSha)}\`.`,
+  ].join("\n");
+}
+
+export function renderPartialFailureComment(input: {
+  headSha: string;
+  failed: number;
+  total: number;
+}): string {
+  return [
+    errorMarker(input.headSha),
+    brandLine(),
+    "",
+    "## shadow reviewed this PR with partial posting",
+    "",
+    `> ${input.failed} of ${input.total} inline comments could not be posted. Nothing else is wrong; the findings are listed in the walkthrough.`,
+  ].join("\n");
+}
+
+function deltaLine(delta: WalkthroughDelta): string {
+  if (delta.kind === "delta") {
+    const noun = delta.commits === 1 ? "commit" : "commits";
+    return `_Reviewed ${delta.commits ?? 0} new ${noun} since \`${shortSha(delta.since ?? "")}\`._`;
+  }
+  if (delta.reason === "force-push") {
+    return `_Previous reviewed SHA \`${shortSha(delta.since ?? "")}\` is not an ancestor of HEAD (force-push). Reviewed the full merge-base diff._`;
+  }
+  if (delta.reason === "rerun") return "_Re-ran the full diff for this commit._";
+  return "_Reviewed the full merge-base diff._";
+}
+
+function shortSha(sha: string): string {
+  return sha.slice(0, 7);
+}
+
+function formatTokens(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
+}
+
+function escapeCell(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/\n/g, " ");
+}
+
 function toMarkdown(report: ReviewReport): string {
   const counts = report.summary.counts;
   const heading = SEVERITY_ORDER.filter((severity) => counts[severity] > 0)

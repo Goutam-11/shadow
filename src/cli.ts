@@ -6,8 +6,10 @@
  * Phase 1: `shadow review` runs the local diff + deterministic tools pipeline.
  */
 
+import { postLocalReview } from "./action.ts";
 import { ConfigError, formatConfigCheck, loadConfig } from "./config.ts";
-import { GitError } from "./git.ts";
+import { GitError, currentBranch, readRemote } from "./git.ts";
+import { createGitHubClient, type GitHubClient } from "./github.ts";
 import { ModelError, createOpenCodeClient, type ModelClient } from "./model.ts";
 import { reviewLocal } from "./review.ts";
 import type { ReportFormat } from "./report.ts";
@@ -122,6 +124,8 @@ export interface CliOptions {
   home?: string;
   toolPaths?: ToolPaths;
   modelClient?: ModelClient;
+  /** Injected by tests; production builds a client from GITHUB_TOKEN/GH_TOKEN. */
+  githubClient?: GitHubClient;
 }
 
 export async function run(argv: readonly string[], options: CliOptions = {}): Promise<CliResult> {
@@ -219,13 +223,6 @@ async function runReview(args: readonly string[], options: CliOptions): Promise<
     return { code: 2, out: `review takes no positional arguments: ${arg}\n\n${REVIEW_HELP}` };
   }
 
-  if (post) {
-    return {
-      code: 2,
-      out: "review --post is not implemented until phase 3; local reviews only print",
-    };
-  }
-
   let config;
   try {
     config = loadConfig(options).config;
@@ -250,8 +247,9 @@ async function runReview(args: readonly string[], options: CliOptions): Promise<
   }
 
   try {
+    const cwd = options.cwd ?? process.cwd();
     const result = await reviewLocal({
-      cwd: options.cwd ?? process.cwd(),
+      cwd,
       config,
       modelClient,
       baseRef,
@@ -260,7 +258,33 @@ async function runReview(args: readonly string[], options: CliOptions): Promise<
       suppress,
       ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
     });
-    return { code: result.code, out: result.out };
+
+    if (!post) return { code: result.code, out: result.out };
+
+    const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "";
+    if (token === "" && options.githubClient === undefined) {
+      return { code: 2, out: "review --post needs GITHUB_TOKEN or GH_TOKEN" };
+    }
+    const remote = readRemote(cwd);
+    if (remote === undefined) {
+      return { code: 2, out: "review --post needs a GitHub origin remote" };
+    }
+    const branch = currentBranch(cwd);
+    const client =
+      options.githubClient ??
+      createGitHubClient({ token, log: (line) => console.error(line) });
+    const posted = await postLocalReview({
+      client,
+      cwd,
+      config,
+      report: result.report,
+      remote,
+      branch,
+      changedPaths: result.diagnostics.changedPaths,
+      log: (line) => console.error(line),
+    });
+    if (posted.code !== 0) return { code: posted.code, out: `${result.out}\n${posted.out}` };
+    return { code: 0, out: result.out };
   } catch (error) {
     if (error instanceof GitError) return { code: 2, out: `review failed: ${error.message}` };
     return {

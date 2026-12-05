@@ -47,6 +47,8 @@ export class ModelError extends Error {
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "off";
+
 export interface OpenCodeClientOptions {
   apiKey: string;
   model: string;
@@ -56,6 +58,11 @@ export interface OpenCodeClientOptions {
   random?: () => number;
   timeoutMs?: number;
   maxOutputTokens?: number;
+  /**
+   * Reasoning tokens count against `max_tokens` on the Go reasoning models.
+   * "none" keeps the 8k completion budget for JSON; "off" omits the field.
+   */
+  reasoningEffort?: ReasoningEffort;
   /** Stable per conversation; retries reuse it. Defaults to a fresh uuid. */
   sessionId?: string;
 }
@@ -69,6 +76,7 @@ export function createOpenCodeClient(options: OpenCodeClientOptions): ModelClien
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxOutputTokens = options.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
   const sessionId = options.sessionId ?? `shadow-${randomUUID()}`;
+  let reasoningEffort: ReasoningEffort = options.reasoningEffort ?? "none";
 
   return {
     async complete(request: ModelRequest): Promise<ModelResponse> {
@@ -88,6 +96,7 @@ export function createOpenCodeClient(options: OpenCodeClientOptions): ModelClien
           temperature: 0.1,
         };
         if (jsonMode) payload.response_format = { type: "json_object" };
+        if (reasoningEffort !== "off") payload.reasoning_effort = reasoningEffort;
 
         let response: Response;
         try {
@@ -117,6 +126,12 @@ export function createOpenCodeClient(options: OpenCodeClientOptions): ModelClien
         if (response.status === 400 && jsonMode) {
           // M3: do not trust response_format support; retry once without it.
           jsonMode = false;
+          continue;
+        }
+
+        if (response.status === 400 && reasoningEffort !== "off") {
+          // Not every Go model accepts reasoning_effort; negotiate it down.
+          reasoningEffort = "off";
           continue;
         }
 
@@ -154,7 +169,21 @@ export function createOpenCodeClient(options: OpenCodeClientOptions): ModelClien
 
         const content = contentOf(body);
         if (content === undefined) {
-          throw new ModelError("model response had no message content", requests, response.status);
+          const finish = finishReasonOf(body);
+          throw new ModelError(
+            finish === "length"
+              ? `model hit the ${maxOutputTokens}-token cap before producing JSON (reasoning tokens count against it)`
+              : "model response had no message content",
+            requests,
+            response.status,
+          );
+        }
+        if (finishReasonOf(body) === "length") {
+          throw new ModelError(
+            `model hit the ${maxOutputTokens}-token cap before finishing its JSON`,
+            requests,
+            response.status,
+          );
         }
 
         const usage = usageOf(body);
@@ -169,12 +198,19 @@ function backoff(random: () => number): number {
   return BACKOFF_BASE_MS + Math.floor(random() * BACKOFF_JITTER_MS);
 }
 
+function finishReasonOf(body: unknown): string | undefined {
+  if (!isRecord(body) || !Array.isArray(body.choices)) return undefined;
+  const first = body.choices[0];
+  if (!isRecord(first) || typeof first.finish_reason !== "string") return undefined;
+  return first.finish_reason;
+}
+
 function contentOf(body: unknown): string | undefined {
   if (!isRecord(body) || !Array.isArray(body.choices)) return undefined;
   const first = body.choices[0];
   if (!isRecord(first) || !isRecord(first.message)) return undefined;
   const content = first.message.content;
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return content.trim() === "" ? undefined : content;
   if (Array.isArray(content)) {
     const text = content
       .map((part) => (isRecord(part) && typeof part.text === "string" ? part.text : ""))

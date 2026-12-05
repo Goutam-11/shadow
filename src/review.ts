@@ -1,7 +1,7 @@
 import type { ShadowConfig } from "./config.ts";
 import { readDiff, type DiffFile, type SkippedFile, type TruncatedFile } from "./git.ts";
 import type { ModelClient } from "./model.ts";
-import { SYSTEM_PROMPT, buildUserPrompt } from "./prompt.ts";
+import { SYSTEM_PROMPT, buildUserPrompt, type PriorFindingSummary } from "./prompt.ts";
 import {
   countSeverities,
   effortFor,
@@ -16,7 +16,7 @@ import {
   type ReviewReport,
   type Severity,
 } from "./report.ts";
-import { runTools, type ToolPaths } from "./tools.ts";
+import { runTools, type ToolOutcome, type ToolPaths } from "./tools.ts";
 import { VERSION } from "./version.ts";
 
 /**
@@ -24,6 +24,13 @@ import { VERSION } from "./version.ts";
  * validated report. Model output is untrusted: every finding is schema-checked
  * and anchored to a changed hunk before it can exist.
  */
+
+export interface ReviewTarget {
+  mode: "pr";
+  owner: string;
+  repo: string;
+  number: number;
+}
 
 export interface ReviewLocalOptions {
   cwd: string;
@@ -34,12 +41,27 @@ export interface ReviewLocalOptions {
   format?: ReportFormat;
   suppress?: readonly string[];
   toolPaths?: ToolPaths;
+  /** Present when the run is a GitHub PR review; the local CLI leaves it unset. */
+  target?: ReviewTarget;
+  priorFindings?: readonly PriorFindingSummary[];
+}
+
+export interface ReviewDiagnostics {
+  outcomes: readonly ToolOutcome[];
+  /** Tools that actually ran (ok or failed), not ones skipped for lack of a manifest. */
+  attempted: readonly ToolOutcome[];
+  /** Every attempted tool crashed and nothing else can be trusted. */
+  allAttemptedFailed: boolean;
+  suggestionsDropped: number;
+  /** Paths in this diff; only these can be reconciled as fixed on a delta. */
+  changedPaths: readonly string[];
 }
 
 export interface ReviewLocalResult {
   code: number;
   out: string;
   report: ReviewReport;
+  diagnostics: ReviewDiagnostics;
 }
 
 export class ModelOutputError extends Error {
@@ -58,11 +80,19 @@ export interface ParsedModelReview {
   };
   findings: Finding[];
   dropped: number;
+  suggestionsDropped: number;
+}
+
+interface ParsedFinding {
+  finding: Finding;
+  suggestionDropped: boolean;
 }
 
 const SECURITY_PATH = /(^|\/)(auth|security|crypto|secrets?)(\/|\.|$)/i;
 const MIGRATION_PATH = /(^|\/)migrations?\//i;
 const MAX_SUGGESTION_LINES = 12;
+/** The model may report more than the inline noise cap; the rest go in the walkthrough. */
+const MODEL_FINDING_CAP = 20;
 
 export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLocalResult> {
   const format = options.format ?? "md";
@@ -82,6 +112,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
 
   const suppressed = new Set(options.suppress ?? []);
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);
+  const attempted = tools.outcomes.filter((outcome) => outcome.status !== "skipped");
 
   if (diff.files.length === 0) {
     const report = buildReport({
@@ -95,7 +126,15 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       walkthroughFiles: [],
       diagram: diagramFor([], [], diff.skipped.length),
       risks: tools.notes,
+      ...(options.target === undefined ? {} : { pr: options.target }),
     });
+    const diagnostics: ReviewDiagnostics = {
+      outcomes: tools.outcomes,
+      attempted,
+      allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
+      suggestionsDropped: 0,
+      changedPaths: diff.files.map((file) => file.path),
+    };
     if (format === "md") {
       const message =
         diff.skipped.length > 0
@@ -103,11 +142,14 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
               .map((file) => file.path)
               .join(", ")})`
           : "nothing to review: working tree matches origin/main";
-      return { code: 0, out: message, report };
+      return { code: 0, out: message, report, diagnostics };
     }
-    return { code: 0, out: serialiseReport(report, format), report };
+    return { code: 0, out: serialiseReport(report, format), report, diagnostics };
   }
 
+  // `maxInlineComments` caps inline posting, not what the model may report: the
+  // remainder belongs in the walkthrough (PLAN §6 noise cap).
+  const findingCap = Math.max(MODEL_FINDING_CAP, options.config.budget.maxInlineComments);
   const prompt = buildUserPrompt({
     files: diff.files,
     skipped: diff.skipped,
@@ -115,15 +157,12 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     toolFindings,
     toolNotes: tools.notes,
     instructions: options.config.review.instructions,
-    maxFindings: options.config.budget.maxInlineComments,
+    maxFindings: findingCap,
+    ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
   });
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
-  const parsed = parseModelReview(
-    response.content,
-    diff.files,
-    options.config.budget.maxInlineComments,
-  );
+  const parsed = parseModelReview(response.content, diff.files, findingCap);
   const modelFindings = filterFindings(parsed.findings, options.config, suppressed);
   const findings = dedupe(sortFindings([...toolFindings, ...modelFindings]));
 
@@ -131,6 +170,16 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   if (parsed.dropped > 0) {
     risks.push(
       `${parsed.dropped} model finding(s) dropped: invalid fields or outside the changed hunks.`,
+    );
+  }
+  if (parsed.suggestionsDropped > 0) {
+    risks.push(
+      `${parsed.suggestionsDropped} suggestion(s) dropped: the anchor did not match the new file, the replacement exceeded 12 lines, or indentation could not be restored. The finding is kept as prose.`,
+    );
+  }
+  if (attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed")) {
+    risks.push(
+      `every enabled tool crashed (${attempted.map((outcome) => outcome.name).join(", ")}); nothing was machine-validated`,
     );
   }
 
@@ -159,9 +208,18 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         ? parsed.walkthrough.diagram
         : diagramFor(diff.files, findings, diff.skipped.length),
     risks,
+    ...(options.target === undefined ? {} : { pr: options.target }),
   });
 
-  return { code: 0, out: serialiseReport(report, format), report };
+  const diagnostics: ReviewDiagnostics = {
+    outcomes: tools.outcomes,
+    attempted,
+    allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
+    suggestionsDropped: parsed.suggestionsDropped,
+    changedPaths: diff.files.map((file) => file.path),
+  };
+
+  return { code: 0, out: serialiseReport(report, format), report, diagnostics };
 }
 
 export function parseModelReview(
@@ -194,6 +252,7 @@ export function parseModelReview(
   const byPath = new Map(files.map((file) => [file.path, file]));
   const findings: Finding[] = [];
   let dropped = 0;
+  let suggestionsDropped = 0;
   const cap = Math.max(0, maxFindings);
 
   for (const raw of root.findings) {
@@ -201,12 +260,13 @@ export function parseModelReview(
       dropped += 1;
       continue;
     }
-    const finding = parseFinding(raw, byPath);
-    if (finding === undefined) {
+    const parsedFinding = parseFinding(raw, byPath);
+    if (parsedFinding === undefined) {
       dropped += 1;
       continue;
     }
-    findings.push(finding);
+    if (parsedFinding.suggestionDropped) suggestionsDropped += 1;
+    findings.push(parsedFinding.finding);
   }
 
   return {
@@ -218,13 +278,14 @@ export function parseModelReview(
     },
     findings,
     dropped,
+    suggestionsDropped,
   };
 }
 
 function parseFinding(
   raw: unknown,
   byPath: ReadonlyMap<string, DiffFile>,
-): Finding | undefined {
+): ParsedFinding | undefined {
   if (!isRecord(raw)) return undefined;
   if (typeof raw.rule !== "string" || raw.rule.trim() === "") return undefined;
   if (!isSeverity(raw.severity) || !isCategory(raw.category) || !isConfidence(raw.confidence)) {
@@ -250,46 +311,127 @@ function parseFinding(
       ? raw.startLine
       : undefined;
 
-  const suggestion = parseSuggestion(raw.suggestion, file);
+  const parsedSuggestion = parseSuggestion(raw.suggestion, file);
   const evidence = typeof raw.evidence === "string" && raw.evidence.trim() !== ""
     ? raw.evidence.trim()
     : "model";
   const body = raw.body.trim() === "" ? title : raw.body;
 
   return {
-    id: findingId(raw.path, raw.rule, title),
-    rule: raw.rule,
-    severity: raw.severity,
-    category: raw.category,
-    path: raw.path,
-    line: raw.line,
-    ...(startLine === undefined ? {} : { startLine }),
-    side: "RIGHT",
-    title,
-    body,
-    evidence,
-    ...(suggestion === undefined ? {} : { suggestion }),
-    confidence: raw.confidence,
+    finding: {
+      id: findingId(raw.path, raw.rule, title),
+      rule: raw.rule,
+      severity: raw.severity,
+      category: raw.category,
+      path: raw.path,
+      line: raw.line,
+      ...(startLine === undefined ? {} : { startLine }),
+      side: "RIGHT",
+      title,
+      body,
+      evidence,
+      ...(parsedSuggestion.suggestion === undefined ? {} : { suggestion: parsedSuggestion.suggestion }),
+      confidence: raw.confidence,
+    },
+    suggestionDropped: parsedSuggestion.dropped,
   };
 }
 
+/**
+ * A committable suggestion is only useful when GitHub can apply it: the anchor
+ * must exist in the new file, span one changed hunk, and stay within 12 lines.
+ * A replacement that lost its indentation is reindented; one that cannot be
+ * safely reindented becomes prose (issue #7).
+ */
 function parseSuggestion(
   raw: unknown,
   file: DiffFile,
-): Finding["suggestion"] | undefined {
-  if (!isRecord(raw)) return undefined;
+): { suggestion: Finding["suggestion"] | undefined; dropped: boolean } {
+  if (raw === undefined || raw === null) return { suggestion: undefined, dropped: false };
+  if (!isRecord(raw)) return { suggestion: undefined, dropped: true };
   if (
     typeof raw.startLine !== "number" ||
     typeof raw.line !== "number" ||
     typeof raw.replacement !== "string"
   ) {
+    return { suggestion: undefined, dropped: true };
+  }
+  if (!Number.isInteger(raw.startLine) || !Number.isInteger(raw.line)) {
+    return { suggestion: undefined, dropped: true };
+  }
+  const suggestionStart = raw.startLine;
+  const suggestionEnd = raw.line;
+  if (suggestionStart < 1 || suggestionEnd < suggestionStart) {
+    return { suggestion: undefined, dropped: true };
+  }
+  if (suggestionEnd - suggestionStart + 1 > MAX_SUGGESTION_LINES) {
+    return { suggestion: undefined, dropped: true };
+  }
+
+  const contentLines = file.content === "" ? [] : file.content.replace(/\n$/, "").split("\n");
+  if (suggestionEnd > contentLines.length) return { suggestion: undefined, dropped: true };
+
+  // Multi-line suggestions must sit inside one contiguous changed hunk; GitHub
+  // rejects a range that crosses two hunks or an unchanged gap.
+  const range = file.ranges.find(
+    (candidate) => suggestionStart >= candidate.start && suggestionStart <= candidate.end,
+  );
+  if (range === undefined || suggestionEnd > range.end) {
+    return { suggestion: undefined, dropped: true };
+  }
+
+  const reindented = reindentReplacement(raw.replacement, contentLines[suggestionStart - 1] ?? "");
+  if (reindented === undefined) return { suggestion: undefined, dropped: true };
+
+  return {
+    suggestion: { startLine: suggestionStart, line: suggestionEnd, replacement: reindented },
+    dropped: false,
+  };
+}
+
+/**
+ * Keep the file's indentation when the model dropped or added it. Returns
+ * `undefined` when the replacement cannot be reindented safely.
+ */
+export function reindentReplacement(replacement: string, anchorLine: string): string | undefined {
+  if (replacement === "") return "";
+  if (replacement.includes("\u0000")) return undefined;
+
+  const lines = replacement.replace(/\r\n/g, "\n").split("\n");
+  if (lines.length > MAX_SUGGESTION_LINES) return undefined;
+
+  const expected = leadingWhitespace(anchorLine);
+  const actual = leadingWhitespace(lines.find((line) => line.trim() !== "") ?? "");
+
+  if (actual === expected) return lines.join("\n");
+
+  let prefix: string;
+  let remove = "";
+  if (actual.startsWith(expected)) {
+    // Over-indented: strip the extra common prefix.
+    remove = actual.slice(expected.length);
+    prefix = "";
+  } else if (expected.startsWith(actual)) {
+    // Under-indented: add the missing prefix.
+    prefix = expected.slice(actual.length);
+  } else {
     return undefined;
   }
-  if (!Number.isInteger(raw.startLine) || !Number.isInteger(raw.line)) return undefined;
-  if (raw.startLine < 1 || raw.line < raw.startLine) return undefined;
-  if (!insideRanges(file, raw.startLine) || !insideRanges(file, raw.line)) return undefined;
-  if (raw.replacement.split("\n").length > MAX_SUGGESTION_LINES) return undefined;
-  return { startLine: raw.startLine, line: raw.line, replacement: raw.replacement };
+
+  const shifted: string[] = [];
+  for (const line of lines) {
+    if (line === "") {
+      shifted.push("");
+      continue;
+    }
+    if (!line.startsWith(remove)) return undefined;
+    shifted.push(`${prefix}${line.slice(remove.length)}`);
+  }
+  return shifted.join("\n");
+}
+
+function leadingWhitespace(value: string): string {
+  return /^[ \t]*/.exec(value)?.[0] ?? "";
 }
 
 function parseWalkthroughFiles(
@@ -328,6 +470,7 @@ function buildReport(input: {
   truncated: readonly TruncatedFile[];
   findings: readonly Finding[];
   target: { headSha: string; baseRef: string; mergeBase: string };
+  pr?: ReviewTarget;
   model: ReviewReport["model"];
   oneLine: string;
   walkthroughFiles: ReviewReport["walkthrough"]["files"];
@@ -347,12 +490,23 @@ function buildReport(input: {
   return {
     version: 1,
     tool: { name: "shadow", version: VERSION },
-    target: {
-      mode: "local",
-      headSha: input.target.headSha,
-      baseRef: input.target.baseRef,
-      mergeBase: input.target.mergeBase,
-    },
+    target:
+      input.pr === undefined
+        ? {
+            mode: "local",
+            headSha: input.target.headSha,
+            baseRef: input.target.baseRef,
+            mergeBase: input.target.mergeBase,
+          }
+        : {
+            mode: "pr",
+            owner: input.pr.owner,
+            repo: input.pr.repo,
+            number: input.pr.number,
+            headSha: input.target.headSha,
+            baseRef: input.target.baseRef,
+            mergeBase: input.target.mergeBase,
+          },
     generatedAt: new Date().toISOString(),
     model: input.model,
     diff: {
@@ -437,14 +591,168 @@ export function sanitiseDiagram(value: string): string | undefined {
   let diagram = value.trim();
   diagram = diagram.replace(/^```(?:mermaid)?\s*/i, "").replace(/```\s*$/i, "").trim();
   if (diagram === "" || diagram.includes("```")) return undefined;
+  const keyword = diagramKeyword(diagram);
   if (
-    !/^(?:flowchart|graph|sequenceDiagram|stateDiagram(?:-v2)?|erDiagram|classDiagram|journey|gantt|pie|mindmap|timeline)\b/.test(
-      diagram,
+    keyword === undefined ||
+    !/^(?:flowchart|graph|sequenceDiagram|stateDiagram(?:-v2)?|erDiagram|classDiagram|journey|gantt|pie|mindmap|timeline)$/.test(
+      keyword,
     )
   ) {
     return undefined;
   }
-  return diagram;
+  return sanitiseMermaidLabels(diagram);
+}
+
+/**
+ * Mermaid flowchart labels are not JavaScript: an unquoted `A[add(left, right)]`
+ * is a parse error (`(` starts a round node). Walk the labels with a balanced
+ * scanner (array subscripts, quoted pipes, nested brackets) and quote each one.
+ * Sequence and other diagram types are left alone.
+ */
+export function sanitiseMermaidLabels(diagram: string): string {
+  const keyword = diagramKeyword(diagram);
+  if (keyword !== "flowchart" && keyword !== "graph") return diagram;
+
+  return diagramLines(diagram)
+    .map(({ line, kind }) => {
+      if (kind !== "code") return line;
+      const trimmed = line.trimStart();
+      if (/^(?:style\b|classDef\b|linkStyle\b|click\b|subgraph\b|end\b|direction\b)/.test(trimmed)) {
+        return line;
+      }
+      return quoteFlowchartLabels(line);
+    })
+    .join("\n");
+}
+
+type DiagramLineKind = "front" | "comment" | "code";
+
+/** Split a diagram into front-matter, comment and code lines once. */
+function diagramLines(diagram: string): Array<{ line: string; kind: DiagramLineKind }> {
+  let inFrontMatter = false;
+  let frontMatterClosed = false;
+  let seenContent = false;
+
+  return diagram.split("\n").map((line) => {
+    const trimmed = line.trim();
+    if (!seenContent && !inFrontMatter && !frontMatterClosed && trimmed === "---") {
+      inFrontMatter = true;
+      return { line, kind: "front" };
+    }
+    if (inFrontMatter) {
+      if (trimmed === "---") {
+        inFrontMatter = false;
+        frontMatterClosed = true;
+      }
+      return { line, kind: "front" };
+    }
+    if (trimmed.startsWith("%%")) return { line, kind: "comment" };
+    if (trimmed !== "") seenContent = true;
+    return { line, kind: "code" };
+  });
+}
+
+const MERMAID_SHAPES: ReadonlyArray<readonly [string, string]> = [
+  ["((", "))"],
+  ["[[", "]]"],
+  ["{{", "}}"],
+  ["([", "])"],
+  ["[/", "/]"],
+];
+
+function quoteFlowchartLabels(line: string): string {
+  let out = "";
+  let index = 0;
+  while (index < line.length) {
+    const char = line[index] ?? "";
+    if (char === '"') {
+      const close = line.indexOf('"', index + 1);
+      if (close < 0) {
+        out += line.slice(index);
+        break;
+      }
+      out += line.slice(index, close + 1);
+      index = close + 1;
+      continue;
+    }
+
+    if (char === "|") {
+      const close = line.indexOf("|", index + 1);
+      if (close >= 0) {
+        out += `|${quoteMermaidLabel(line.slice(index + 1, close))}|`;
+        index = close + 1;
+        continue;
+      }
+    }
+
+    const shape = MERMAID_SHAPES.find(([open]) => line.startsWith(open, index));
+    if (shape !== undefined) {
+      const [open, close] = shape;
+      const closeIndex = findShapeClose(line, index, open, close);
+      if (closeIndex >= 0) {
+        out += `${open}${quoteMermaidLabel(line.slice(index + open.length, closeIndex))}${close}`;
+        index = closeIndex + close.length;
+        continue;
+      }
+    }
+
+    if (char === "[" || char === "{" || char === "(") {
+      const closer = char === "[" ? "]" : char === "{" ? "}" : ")";
+      let depth = 0;
+      let cursor = index;
+      let inQuote = false;
+      for (; cursor < line.length; cursor += 1) {
+        const current = line[cursor] ?? "";
+        if (current === '"') inQuote = !inQuote;
+        if (inQuote) continue;
+        if (current === char) depth += 1;
+        else if (current === closer) {
+          depth -= 1;
+          if (depth === 0) break;
+        }
+      }
+      if (cursor < line.length) {
+        out += `${char}${quoteMermaidLabel(line.slice(index + 1, cursor))}${closer}`;
+        index = cursor + 1;
+        continue;
+      }
+    }
+
+    out += char;
+    index += 1;
+  }
+  return out;
+}
+
+function diagramKeyword(diagram: string): string | undefined {
+  const first = diagramLines(diagram).find(({ kind }) => kind === "code");
+  return first?.line.trim().split(/\s+/)[0];
+}
+
+function findShapeClose(line: string, start: number, open: string, close: string): number {
+  let depth = 1;
+  let index = start + open.length;
+  while (index < line.length) {
+    if (line.startsWith(open, index)) {
+      depth += 1;
+      index += open.length;
+      continue;
+    }
+    if (line.startsWith(close, index)) {
+      depth -= 1;
+      if (depth === 0) return index;
+      index += close.length;
+      continue;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+function quoteMermaidLabel(label: string): string {
+  const trimmed = label.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed;
+  return `"${trimmed.replace(/"/g, "'")}"`;
 }
 
 function extractJson(content: string): unknown {

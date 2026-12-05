@@ -57,6 +57,7 @@ Visual direction is out of scope: the surfaces are a GitHub comment, a check run
 | Go pricing per token | **not published** on the Go page — only request allowances and an included-usage figure | Same — this is why D5 guards requests, not dollars |
 | Secret in env | local `.env` (gitignored, mode 600); repo secret not set. CI uses the recorded response | env scan |
 | Go session header | `x-opencode-session` is required on chat requests (decision/embedding exempt); send one stable id per conversation | OpenCode Go docs, `/docs/console/go` |
+| Go reasoning budget | `completion_tokens` includes reasoning. With `reasoning_effort` omitted, `deepseek-v4.1-flash` spent all 8,000 completion tokens on reasoning and returned empty `content` on a 1,500-line diff. `reasoning_effort: "none"` returns valid JSON in ~32 s | live probe, 2026-12-05; `usage.completion_tokens_details.reasoning_tokens` |
 | Name collision | `~/personal-projects/Shadow` is the **Obsidian vault**; npm `shadow` is squatted (0.0.1); `Goutam-11/shadow` on GitHub is free; no `shadow` binary on PATH | `ls`, registry and API probes |
 
 Consequences that are not negotiable in the design: every heavy dependency must install in CI, not locally; the model call must be plain `fetch` because there is no vendor SDK for the Go endpoint; and the repo directory differs from the vault only by case, which is legal on btrfs and illegal on case-insensitive filesystems — never clone this repo onto macOS or a case-insensitive mount.
@@ -360,6 +361,8 @@ outputCap = 8_000 tokens
 ```
 
 The input budget reserves the 8k completion before packing; otherwise a full input prompt plus the completion can exceed the window.
+
+The 8k cap is **content**, not reasoning. On the Go reasoning models `completion_tokens` includes `reasoning_tokens`, so the client sends `reasoning_effort: "none"` (and negotiates it away on a 400) rather than let the model spend the whole cap thinking. Measured on the phase-3 diff: omitted → 8,000 reasoning tokens and empty content; `"none"` → 3.6k completion tokens of JSON in 32 s.
 
 **Request guard (D5)**
 

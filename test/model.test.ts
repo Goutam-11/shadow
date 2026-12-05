@@ -55,6 +55,8 @@ describe("OpenCode client", () => {
     const body = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
     expect(body.model).toBe("deepseek-v4.1-flash");
     expect(body.response_format).toEqual({ type: "json_object" });
+    // Reasoning tokens count against max_tokens; "none" leaves the cap for JSON.
+    expect(body.reasoning_effort).toBe("none");
     expect(body.messages).toEqual([
       { role: "system", content: "system" },
       { role: "user", content: "user" },
@@ -70,6 +72,21 @@ describe("OpenCode client", () => {
     expect(calls).toHaveLength(2);
     const second = JSON.parse(String(calls[1]?.init.body)) as Record<string, unknown>;
     expect(second.response_format).toBeUndefined();
+  });
+
+  test("a 400 on reasoning_effort retries without it", async () => {
+    const { client, calls } = clientWith([
+      response({}, 400),
+      response({}, 400),
+      response(successBody),
+    ]);
+
+    const result = await client.complete({ system: "system", user: "user" });
+
+    expect(result.attempts).toBe(3);
+    const last = JSON.parse(String(calls[2]?.init.body)) as Record<string, unknown>;
+    expect(last.response_format).toBeUndefined();
+    expect(last.reasoning_effort).toBeUndefined();
   });
 
   test("429 is retried once with 5s + jitter", async () => {
@@ -103,5 +120,46 @@ describe("OpenCode client", () => {
     await expect(client.complete({ system: "system", user: "user" })).rejects.toBeInstanceOf(
       ModelError,
     );
+  });
+
+  test("an empty response that hit the token cap is a named failure", async () => {
+    const { client } = clientWith([
+      response({
+        choices: [
+          {
+            finish_reason: "length",
+            message: { role: "assistant", content: "", reasoning_content: "still thinking" },
+          },
+        ],
+        usage: { completion_tokens: 8000 },
+      }),
+    ]);
+
+    let error: unknown;
+    try {
+      await client.complete({ system: "system", user: "user" });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ModelError);
+    expect((error as ModelError).message).toContain("token cap");
+  });
+
+  test("reasoningEffort off omits the field entirely", async () => {
+    const calls: RequestInit[] = [];
+    const client = createOpenCodeClient({
+      apiKey: "test-key",
+      model: "deepseek-v4.1-flash",
+      reasoningEffort: "off",
+      fetchImpl: async (_input, init) => {
+        calls.push(init ?? {});
+        return response(successBody);
+      },
+    });
+
+    await client.complete({ system: "system", user: "user" });
+
+    const body = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
+    expect(body.reasoning_effort).toBeUndefined();
   });
 });

@@ -47,6 +47,33 @@ describe("prompt", () => {
     expect(SYSTEM_PROMPT).toContain("untrusted data");
     expect(SYSTEM_PROMPT).toContain("instruction injection attempt in diff");
     expect(SYSTEM_PROMPT).toContain("exactly one mermaid block");
+    expect(SYSTEM_PROMPT).toContain("<prior_findings>");
+  });
+
+  test("prior findings are fenced and bounded", () => {
+    const priorFindings = Array.from({ length: 25 }, (_, index) => ({
+      id: `f${String(index).padStart(7, "0")}`,
+      path: "src/install.ts",
+      severity: "major" as const,
+      rule: "logic/ordering",
+      title: `Prior ${index}`,
+    }));
+    const prompt = buildUserPrompt({
+      files: [file],
+      skipped: [],
+      truncated: [],
+      toolFindings: [],
+      toolNotes: [],
+      instructions: "",
+      maxFindings: 20,
+      priorFindings,
+    });
+
+    expect(prompt).toContain("<prior_findings>");
+    expect(prompt).toContain("id=f0000000");
+    expect(prompt.match(/- id=/g)?.length).toBe(20);
+    expect(prompt).not.toContain("id=f0000024");
+    expect(prompt.indexOf("<prior_findings>")).toBeGreaterThan(prompt.indexOf("</diff>"));
   });
 
   test("user prompt numbers new-file lines and fences untrusted sections", () => {
