@@ -307,6 +307,7 @@ async function runReview(
       existingIssueComments: issueComments,
       reviewComments,
       priorFindings: prior,
+      changedPaths: review.diagnostics.changedPaths,
       log,
     });
 
@@ -437,6 +438,8 @@ interface PublishInput {
   existingIssueComments: readonly IssueComment[];
   reviewComments: readonly ReviewComment[];
   priorFindings: readonly PriorFinding[];
+  /** Paths in the current diff; prior findings elsewhere are not "fixed". */
+  changedPaths?: readonly string[];
   log: Logger;
 }
 
@@ -465,7 +468,9 @@ export async function publishReview(input: PublishInput): Promise<PublishOutcome
   const failures: Finding[] = [];
   let posted = 0;
 
-  const chunkSize = Math.min(MAX_COMMENTS_PER_REQUEST, inlineCap);
+  // Never a zero step: with inlineCap=0 the pending list is empty, but the
+  // loop must still be structurally safe (and the findings go to the walkthrough).
+  const chunkSize = Math.min(MAX_COMMENTS_PER_REQUEST, Math.max(1, inlineCap));
   for (let index = 0; index < pending.length; index += chunkSize) {
     const chunk = pending.slice(index, index + chunkSize);
     try {
@@ -547,10 +552,14 @@ export async function publishReview(input: PublishInput): Promise<PublishOutcome
 async function replyToVanishedFindings(input: PublishInput): Promise<number> {
   if (input.priorFindings.length === 0) return 0;
   const currentIds = new Set(input.report.findings.map((finding) => finding.id));
+  const changedPaths = input.changedPaths === undefined ? undefined : new Set(input.changedPaths);
   let replies = 0;
 
   for (const prior of input.priorFindings) {
     if (currentIds.has(prior.id)) continue;
+    // A delta review only sees the fix commit. A finding in a file this commit
+    // did not touch was not re-checked, so it is not "fixed".
+    if (changedPaths !== undefined && !changedPaths.has(prior.path)) continue;
     // A deleted file cannot be "fixed in <sha>"; it is simply gone.
     const exists = await input.client.fileExistsAtRef(input.owner, input.repo, prior.path, input.headSha);
     if (!exists) continue;
@@ -743,6 +752,7 @@ export interface PostLocalReviewInput {
   report: ReviewReport;
   remote: { owner: string; repo: string };
   branch: string;
+  changedPaths?: readonly string[];
   log?: Logger;
 }
 
@@ -790,6 +800,7 @@ export async function postLocalReview(input: PostLocalReviewInput): Promise<Acti
     existingIssueComments: issueComments,
     reviewComments,
     priorFindings: parsePriorFindings(reviewComments),
+    ...(input.changedPaths === undefined ? {} : { changedPaths: input.changedPaths }),
     log,
   });
   const decision = decideConclusion({
@@ -799,6 +810,7 @@ export async function postLocalReview(input: PostLocalReviewInput): Promise<Acti
       attempted: [],
       allAttemptedFailed: false,
       suggestionsDropped: 0,
+      changedPaths: input.changedPaths ?? [],
     },
     inlineAttempted: published.inlineAttempted,
     inlineFailures: published.inlineFailures.length,

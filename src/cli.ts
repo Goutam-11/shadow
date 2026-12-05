@@ -280,6 +280,7 @@ async function runReview(args: readonly string[], options: CliOptions): Promise<
       report: result.report,
       remote,
       branch,
+      changedPaths: result.diagnostics.changedPaths,
       log: (line) => console.error(line),
     });
     if (posted.code !== 0) return { code: posted.code, out: `${result.out}\n${posted.out}` };

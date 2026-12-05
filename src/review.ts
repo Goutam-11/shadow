@@ -53,6 +53,8 @@ export interface ReviewDiagnostics {
   /** Every attempted tool crashed and nothing else can be trusted. */
   allAttemptedFailed: boolean;
   suggestionsDropped: number;
+  /** Paths in this diff; only these can be reconciled as fixed on a delta. */
+  changedPaths: readonly string[];
 }
 
 export interface ReviewLocalResult {
@@ -131,6 +133,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       attempted,
       allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
       suggestionsDropped: 0,
+      changedPaths: diff.files.map((file) => file.path),
     };
     if (format === "md") {
       const message =
@@ -213,6 +216,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     attempted,
     allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
     suggestionsDropped: parsed.suggestionsDropped,
+    changedPaths: diff.files.map((file) => file.path),
   };
 
   return { code: 0, out: serialiseReport(report, format), report, diagnostics };

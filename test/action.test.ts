@@ -734,7 +734,10 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     cleanups.push(repo.cleanup);
     const pr = prFor(repo);
 
-    writeFileSync(join(repo.root, "README.md"), "# fixed readme\n");
+    writeFileSync(
+      join(repo.root, "src/install.ts"),
+      `${readFileSync(join(repo.root, "src/install.ts"), "utf8")}\n// ordering fixed\n`,
+    );
     const fixSha = commitAll(repo.root, "fix");
     const fixedPr: PullRequestInfo = { ...pr, headSha: fixSha };
 
@@ -752,6 +755,12 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
           line: 45,
           body: priorBody(priorId, "blocker", "Manifest is written after bake() reads it"),
         }),
+        reviewComment({
+          id: 502,
+          path: "src/bake.py",
+          line: 7,
+          body: priorBody("feedbeef", "nit", "Untouched prior finding"),
+        }),
       ],
     });
 
@@ -764,6 +773,8 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     expect(fake.replies).toHaveLength(1);
     expect(fake.replies[0]?.commentId).toBe(501);
     expect(fake.replies[0]?.body).toContain(`Fixed in \`${fixSha.slice(0, 7)}\``);
+    // unmodified file => not re-checked => no false "fixed" claim
+    expect(fake.replies.some((reply) => reply.commentId === 502)).toBe(false);
   });
 
   test("a force-push reviews the full diff and says so without claiming fixed", async () => {
@@ -873,6 +884,7 @@ describe("phase 3 — check annotations (issue #9)", () => {
         ],
         allAttemptedFailed: true,
         suggestionsDropped: 0,
+        changedPaths: [],
       },
       inlineAttempted: 0,
       inlineFailures: 0,
@@ -934,6 +946,7 @@ function emptyDiagnostics() {
     attempted: [],
     allAttemptedFailed: false,
     suggestionsDropped: 0,
+    changedPaths: [],
   };
 }
 
