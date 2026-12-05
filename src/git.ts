@@ -56,6 +56,11 @@ export interface ReadDiffOptions {
   ignore?: readonly string[];
 }
 
+export interface RemoteInfo {
+  owner: string;
+  repo: string;
+}
+
 export class GitError extends Error {
   constructor(message: string) {
     super(message);
@@ -172,6 +177,56 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
   }
 
   return { headSha, baseRef, mergeBase, files, skipped, truncated };
+}
+
+/** HEAD commit of the checkout. */
+export function readHead(cwd: string): string {
+  return revParse(cwd, "HEAD");
+}
+
+/** Resolve a commit, or `undefined` when the object is absent from this clone. */
+export function readCommit(cwd: string, ref: string): string | undefined {
+  const result = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (result.status !== 0) return undefined;
+  const sha = result.stdout.trim();
+  return sha === "" ? undefined : sha;
+}
+
+/** True only when `ancestor` is a reachable commit and an ancestor of `descendant`. */
+export function isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
+  const result = spawnSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], { cwd });
+  if (result.error) throw new GitError(`git merge-base --is-ancestor failed: ${result.error.message}`);
+  return result.status === 0;
+}
+
+export function countCommits(cwd: string, from: string, to: string): number {
+  const output = gitText(cwd, ["rev-list", "--count", `${from}..${to}`]).trim();
+  return output === "" ? 0 : Number(output);
+}
+
+export function currentBranch(cwd: string): string {
+  return gitText(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();
+}
+
+/** Parse the `origin` remote into owner/repo when it is a GitHub URL. */
+export function readRemote(cwd: string): RemoteInfo | undefined {
+  let url: string;
+  try {
+    url = gitText(cwd, ["remote", "get-url", "origin"]).trim();
+  } catch {
+    return undefined;
+  }
+
+  const https = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url);
+  if (https !== null) return { owner: https[1] ?? "", repo: https[2] ?? "" };
+
+  const ssh = /^git@[^:]+:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url);
+  if (ssh !== null) return { owner: ssh[1] ?? "", repo: ssh[2] ?? "" };
+
+  return undefined;
 }
 
 function revParse(cwd: string, ref: string): string {

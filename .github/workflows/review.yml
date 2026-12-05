@@ -1,0 +1,141 @@
+name: shadow review
+
+# Self-hosted review plus the reusable workflow other repos call:
+#   uses: Goutam-11/shadow/.github/workflows/review.yml@v1
+#   secrets: inherit   # OPENCODE_API_KEY
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+  workflow_call:
+    secrets:
+      OPENCODE_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  checks: write
+  statuses: write
+
+concurrency:
+  group: shadow-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      number: ${{ steps.decide.outputs.number }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_USER_TYPE: ${{ github.event.comment.user.type }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
+        run: |
+          run=false
+          number=""
+          case "$EVENT_NAME" in
+            pull_request)
+              number="$PR_NUMBER"
+              if [ "$PR_HEAD_REPO" = "$REPO" ]; then run=true; fi
+              ;;
+            issue_comment)
+              if [ "$ISSUE_IS_PR" = "true" ] && [ "$COMMENT_USER_TYPE" != "Bot" ]; then
+                case "$COMMENT_BODY" in
+                  "@shadow"*|" @shadow"*)
+                    number="$ISSUE_NUMBER"
+                    head=$(gh api "repos/$REPO/pulls/$number" --jq '.head.repo.full_name')
+                    if [ "$head" = "$REPO" ]; then run=true; fi
+                    ;;
+                esac
+              fi
+              ;;
+          esac
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "guarded: run=$run number=$number"
+
+  review:
+    name: review
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Resolve the shadow ref this workflow came from
+        id: shadowref
+        run: echo "ref=${GITHUB_WORKFLOW_REF##*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the pull request head
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || format('refs/pull/{0}/head', github.event.issue.number) }}
+          path: target
+          fetch-depth: 0
+
+      - name: Checkout shadow source for reusable callers
+        if: github.repository != 'Goutam-11/shadow'
+        uses: actions/checkout@v4
+        with:
+          repository: Goutam-11/shadow
+          ref: ${{ steps.shadowref.outputs.ref }}
+          path: .shadow-src
+          fetch-depth: 1
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.28"
+
+      - name: Install pinned review tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"
+          uv tool install "ruff==0.17.6"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          HOME="$RUNNER_TEMP/home" UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" \
+            uv tool install "mypy==2.4.1"
+          HOME="$RUNNER_TEMP/home" UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" \
+            uv tool install "semgrep==1.188.0"
+          echo "$RUNNER_TEMP/home/.local/bin" >> "$GITHUB_PATH"
+          curl -sSL \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            -o "$RUNNER_TEMP/tools/gitleaks.tar.gz"
+          tar -xzf "$RUNNER_TEMP/tools/gitleaks.tar.gz" -C "$RUNNER_TEMP/tools"
+          chmod +x "$RUNNER_TEMP/tools/gitleaks"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          npm install --prefix "$RUNNER_TEMP/tools/npm" --no-audit --no-fund \
+            eslint@10.16.0 @biomejs/biome@2.6.10
+          echo "$RUNNER_TEMP/tools/npm/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Install the reviewed project's dev dependencies
+        working-directory: target
+        if: hashFiles('target/bun.lock') != ''
+        run: bun install --frozen-lockfile
+
+      - name: Run shadow
+        working-directory: target
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -d "$GITHUB_WORKSPACE/.shadow-src/src" ]; then
+            exec bun "$GITHUB_WORKSPACE/.shadow-src/src/action.ts"
+          fi
+          exec bun src/action.ts

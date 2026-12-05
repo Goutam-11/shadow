@@ -1,7 +1,7 @@
 import type { ShadowConfig } from "./config.ts";
 import { readDiff, type DiffFile, type SkippedFile, type TruncatedFile } from "./git.ts";
 import type { ModelClient } from "./model.ts";
-import { SYSTEM_PROMPT, buildUserPrompt } from "./prompt.ts";
+import { SYSTEM_PROMPT, buildUserPrompt, type PriorFindingSummary } from "./prompt.ts";
 import {
   countSeverities,
   effortFor,
@@ -16,7 +16,7 @@ import {
   type ReviewReport,
   type Severity,
 } from "./report.ts";
-import { runTools, type ToolPaths } from "./tools.ts";
+import { runTools, type ToolOutcome, type ToolPaths } from "./tools.ts";
 import { VERSION } from "./version.ts";
 
 /**
@@ -24,6 +24,13 @@ import { VERSION } from "./version.ts";
  * validated report. Model output is untrusted: every finding is schema-checked
  * and anchored to a changed hunk before it can exist.
  */
+
+export interface ReviewTarget {
+  mode: "pr";
+  owner: string;
+  repo: string;
+  number: number;
+}
 
 export interface ReviewLocalOptions {
   cwd: string;
@@ -34,12 +41,25 @@ export interface ReviewLocalOptions {
   format?: ReportFormat;
   suppress?: readonly string[];
   toolPaths?: ToolPaths;
+  /** Present when the run is a GitHub PR review; the local CLI leaves it unset. */
+  target?: ReviewTarget;
+  priorFindings?: readonly PriorFindingSummary[];
+}
+
+export interface ReviewDiagnostics {
+  outcomes: readonly ToolOutcome[];
+  /** Tools that actually ran (ok or failed), not ones skipped for lack of a manifest. */
+  attempted: readonly ToolOutcome[];
+  /** Every attempted tool crashed and nothing else can be trusted. */
+  allAttemptedFailed: boolean;
+  suggestionsDropped: number;
 }
 
 export interface ReviewLocalResult {
   code: number;
   out: string;
   report: ReviewReport;
+  diagnostics: ReviewDiagnostics;
 }
 
 export class ModelOutputError extends Error {
@@ -58,6 +78,12 @@ export interface ParsedModelReview {
   };
   findings: Finding[];
   dropped: number;
+  suggestionsDropped: number;
+}
+
+interface ParsedFinding {
+  finding: Finding;
+  suggestionDropped: boolean;
 }
 
 const SECURITY_PATH = /(^|\/)(auth|security|crypto|secrets?)(\/|\.|$)/i;
@@ -82,6 +108,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
 
   const suppressed = new Set(options.suppress ?? []);
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);
+  const attempted = tools.outcomes.filter((outcome) => outcome.status !== "skipped");
 
   if (diff.files.length === 0) {
     const report = buildReport({
@@ -95,7 +122,14 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       walkthroughFiles: [],
       diagram: diagramFor([], [], diff.skipped.length),
       risks: tools.notes,
+      ...(options.target === undefined ? {} : { pr: options.target }),
     });
+    const diagnostics: ReviewDiagnostics = {
+      outcomes: tools.outcomes,
+      attempted,
+      allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
+      suggestionsDropped: 0,
+    };
     if (format === "md") {
       const message =
         diff.skipped.length > 0
@@ -103,9 +137,9 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
               .map((file) => file.path)
               .join(", ")})`
           : "nothing to review: working tree matches origin/main";
-      return { code: 0, out: message, report };
+      return { code: 0, out: message, report, diagnostics };
     }
-    return { code: 0, out: serialiseReport(report, format), report };
+    return { code: 0, out: serialiseReport(report, format), report, diagnostics };
   }
 
   const prompt = buildUserPrompt({
@@ -116,6 +150,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     toolNotes: tools.notes,
     instructions: options.config.review.instructions,
     maxFindings: options.config.budget.maxInlineComments,
+    ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
   });
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
@@ -131,6 +166,16 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   if (parsed.dropped > 0) {
     risks.push(
       `${parsed.dropped} model finding(s) dropped: invalid fields or outside the changed hunks.`,
+    );
+  }
+  if (parsed.suggestionsDropped > 0) {
+    risks.push(
+      `${parsed.suggestionsDropped} suggestion(s) dropped: the anchor did not match the new file, the replacement exceeded 12 lines, or indentation could not be restored. The finding is kept as prose.`,
+    );
+  }
+  if (attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed")) {
+    risks.push(
+      `every enabled tool crashed (${attempted.map((outcome) => outcome.name).join(", ")}); nothing was machine-validated`,
     );
   }
 
@@ -159,9 +204,17 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         ? parsed.walkthrough.diagram
         : diagramFor(diff.files, findings, diff.skipped.length),
     risks,
+    ...(options.target === undefined ? {} : { pr: options.target }),
   });
 
-  return { code: 0, out: serialiseReport(report, format), report };
+  const diagnostics: ReviewDiagnostics = {
+    outcomes: tools.outcomes,
+    attempted,
+    allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
+    suggestionsDropped: parsed.suggestionsDropped,
+  };
+
+  return { code: 0, out: serialiseReport(report, format), report, diagnostics };
 }
 
 export function parseModelReview(
@@ -194,6 +247,7 @@ export function parseModelReview(
   const byPath = new Map(files.map((file) => [file.path, file]));
   const findings: Finding[] = [];
   let dropped = 0;
+  let suggestionsDropped = 0;
   const cap = Math.max(0, maxFindings);
 
   for (const raw of root.findings) {
@@ -201,12 +255,13 @@ export function parseModelReview(
       dropped += 1;
       continue;
     }
-    const finding = parseFinding(raw, byPath);
-    if (finding === undefined) {
+    const parsedFinding = parseFinding(raw, byPath);
+    if (parsedFinding === undefined) {
       dropped += 1;
       continue;
     }
-    findings.push(finding);
+    if (parsedFinding.suggestionDropped) suggestionsDropped += 1;
+    findings.push(parsedFinding.finding);
   }
 
   return {
@@ -218,13 +273,14 @@ export function parseModelReview(
     },
     findings,
     dropped,
+    suggestionsDropped,
   };
 }
 
 function parseFinding(
   raw: unknown,
   byPath: ReadonlyMap<string, DiffFile>,
-): Finding | undefined {
+): ParsedFinding | undefined {
   if (!isRecord(raw)) return undefined;
   if (typeof raw.rule !== "string" || raw.rule.trim() === "") return undefined;
   if (!isSeverity(raw.severity) || !isCategory(raw.category) || !isConfidence(raw.confidence)) {
@@ -250,46 +306,127 @@ function parseFinding(
       ? raw.startLine
       : undefined;
 
-  const suggestion = parseSuggestion(raw.suggestion, file);
+  const parsedSuggestion = parseSuggestion(raw.suggestion, file);
   const evidence = typeof raw.evidence === "string" && raw.evidence.trim() !== ""
     ? raw.evidence.trim()
     : "model";
   const body = raw.body.trim() === "" ? title : raw.body;
 
   return {
-    id: findingId(raw.path, raw.rule, title),
-    rule: raw.rule,
-    severity: raw.severity,
-    category: raw.category,
-    path: raw.path,
-    line: raw.line,
-    ...(startLine === undefined ? {} : { startLine }),
-    side: "RIGHT",
-    title,
-    body,
-    evidence,
-    ...(suggestion === undefined ? {} : { suggestion }),
-    confidence: raw.confidence,
+    finding: {
+      id: findingId(raw.path, raw.rule, title),
+      rule: raw.rule,
+      severity: raw.severity,
+      category: raw.category,
+      path: raw.path,
+      line: raw.line,
+      ...(startLine === undefined ? {} : { startLine }),
+      side: "RIGHT",
+      title,
+      body,
+      evidence,
+      ...(parsedSuggestion.suggestion === undefined ? {} : { suggestion: parsedSuggestion.suggestion }),
+      confidence: raw.confidence,
+    },
+    suggestionDropped: parsedSuggestion.dropped,
   };
 }
 
+/**
+ * A committable suggestion is only useful when GitHub can apply it: the anchor
+ * must exist in the new file, span one changed hunk, and stay within 12 lines.
+ * A replacement that lost its indentation is reindented; one that cannot be
+ * safely reindented becomes prose (issue #7).
+ */
 function parseSuggestion(
   raw: unknown,
   file: DiffFile,
-): Finding["suggestion"] | undefined {
-  if (!isRecord(raw)) return undefined;
+): { suggestion: Finding["suggestion"] | undefined; dropped: boolean } {
+  if (raw === undefined || raw === null) return { suggestion: undefined, dropped: false };
+  if (!isRecord(raw)) return { suggestion: undefined, dropped: true };
   if (
     typeof raw.startLine !== "number" ||
     typeof raw.line !== "number" ||
     typeof raw.replacement !== "string"
   ) {
+    return { suggestion: undefined, dropped: true };
+  }
+  if (!Number.isInteger(raw.startLine) || !Number.isInteger(raw.line)) {
+    return { suggestion: undefined, dropped: true };
+  }
+  const suggestionStart = raw.startLine;
+  const suggestionEnd = raw.line;
+  if (suggestionStart < 1 || suggestionEnd < suggestionStart) {
+    return { suggestion: undefined, dropped: true };
+  }
+  if (suggestionEnd - suggestionStart + 1 > MAX_SUGGESTION_LINES) {
+    return { suggestion: undefined, dropped: true };
+  }
+
+  const contentLines = file.content === "" ? [] : file.content.replace(/\n$/, "").split("\n");
+  if (suggestionEnd > contentLines.length) return { suggestion: undefined, dropped: true };
+
+  // Multi-line suggestions must sit inside one contiguous changed hunk; GitHub
+  // rejects a range that crosses two hunks or an unchanged gap.
+  const range = file.ranges.find(
+    (candidate) => suggestionStart >= candidate.start && suggestionStart <= candidate.end,
+  );
+  if (range === undefined || suggestionEnd > range.end) {
+    return { suggestion: undefined, dropped: true };
+  }
+
+  const reindented = reindentReplacement(raw.replacement, contentLines[suggestionStart - 1] ?? "");
+  if (reindented === undefined) return { suggestion: undefined, dropped: true };
+
+  return {
+    suggestion: { startLine: suggestionStart, line: suggestionEnd, replacement: reindented },
+    dropped: false,
+  };
+}
+
+/**
+ * Keep the file's indentation when the model dropped or added it. Returns
+ * `undefined` when the replacement cannot be reindented safely.
+ */
+export function reindentReplacement(replacement: string, anchorLine: string): string | undefined {
+  if (replacement === "") return "";
+  if (replacement.includes("\u0000")) return undefined;
+
+  const lines = replacement.replace(/\r\n/g, "\n").split("\n");
+  if (lines.length > MAX_SUGGESTION_LINES) return undefined;
+
+  const expected = leadingWhitespace(anchorLine);
+  const actual = leadingWhitespace(lines.find((line) => line.trim() !== "") ?? "");
+
+  if (actual === expected) return lines.join("\n");
+
+  let prefix: string;
+  let remove = "";
+  if (actual.startsWith(expected)) {
+    // Over-indented: strip the extra common prefix.
+    remove = actual.slice(expected.length);
+    prefix = "";
+  } else if (expected.startsWith(actual)) {
+    // Under-indented: add the missing prefix.
+    prefix = expected.slice(actual.length);
+  } else {
     return undefined;
   }
-  if (!Number.isInteger(raw.startLine) || !Number.isInteger(raw.line)) return undefined;
-  if (raw.startLine < 1 || raw.line < raw.startLine) return undefined;
-  if (!insideRanges(file, raw.startLine) || !insideRanges(file, raw.line)) return undefined;
-  if (raw.replacement.split("\n").length > MAX_SUGGESTION_LINES) return undefined;
-  return { startLine: raw.startLine, line: raw.line, replacement: raw.replacement };
+
+  const shifted: string[] = [];
+  for (const line of lines) {
+    if (line === "") {
+      shifted.push("");
+      continue;
+    }
+    if (!line.startsWith(remove)) return undefined;
+    shifted.push(`${prefix}${line.slice(remove.length)}`);
+  }
+  return shifted.join("\n");
+}
+
+function leadingWhitespace(value: string): string {
+  return /^[ \t]*/.exec(value)?.[0] ?? "";
 }
 
 function parseWalkthroughFiles(
@@ -328,6 +465,7 @@ function buildReport(input: {
   truncated: readonly TruncatedFile[];
   findings: readonly Finding[];
   target: { headSha: string; baseRef: string; mergeBase: string };
+  pr?: ReviewTarget;
   model: ReviewReport["model"];
   oneLine: string;
   walkthroughFiles: ReviewReport["walkthrough"]["files"];
@@ -347,12 +485,23 @@ function buildReport(input: {
   return {
     version: 1,
     tool: { name: "shadow", version: VERSION },
-    target: {
-      mode: "local",
-      headSha: input.target.headSha,
-      baseRef: input.target.baseRef,
-      mergeBase: input.target.mergeBase,
-    },
+    target:
+      input.pr === undefined
+        ? {
+            mode: "local",
+            headSha: input.target.headSha,
+            baseRef: input.target.baseRef,
+            mergeBase: input.target.mergeBase,
+          }
+        : {
+            mode: "pr",
+            owner: input.pr.owner,
+            repo: input.pr.repo,
+            number: input.pr.number,
+            headSha: input.target.headSha,
+            baseRef: input.target.baseRef,
+            mergeBase: input.target.mergeBase,
+          },
     generatedAt: new Date().toISOString(),
     model: input.model,
     diff: {
