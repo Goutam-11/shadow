@@ -10,7 +10,7 @@
 
 Two surfaces, one engine:
 
-- **GitHub PR review** — a walkthrough comment (summary, changed-file table, one mermaid diagram, effort), inline comments with committable suggestions, a `shadow` check run, and delta-only re-reviews after a fix commit. With `SHADOW_APP_ID` + `SHADOW_APP_PRIVATE_KEY` the writes are authored by `shadow[bot]`; without them the workflow falls back to `github-actions[bot]` via `GITHUB_TOKEN` (D24, setup in [`docs/GITHUB_APP.md`](docs/GITHUB_APP.md)). Inline comments are limited to blockers and majors with a committable suggestion (default 5, hard cap 20); the rest are collapsed into the walkthrough and still annotated on the check.
+- **GitHub PR review** — a walkthrough comment (summary, changed-file table, one mermaid diagram, effort), inline comments with committable suggestions, a `shadow` check run, and delta-only re-reviews after a fix commit. With `SHADOW_APP_ID` + `SHADOW_APP_PRIVATE_KEY` the writes are authored by `shadow-sama-bot[bot]`; without them the workflow falls back to `github-actions[bot]` via `GITHUB_TOKEN` (D24, setup in [`docs/GITHUB_APP.md`](docs/GITHUB_APP.md)). Inline comments are limited to blockers and majors with a committable suggestion (default 5, hard cap 20); the rest are collapsed into the walkthrough and still annotated on the check.
 - **Agent skills** — `shadow-review`, `shadow-describe`, `shadow-pr`, installed with `shadow skills install` (three `SKILL.md` files under `~/.agents/skills` or `.opencode/skills`). They call the same binary, so local and CI agree about the same code.
 - **Local describe / PR commands** — `shadow describe` emits the PR template with one mermaid diagram and an empty validation table; `shadow pr <n> review|describe|ask` runs the same pipeline from a PR checkout and writes only with `--post`.
 
@@ -23,7 +23,7 @@ Not a product: one user, repos he owns. No dashboard, no multi-tenant GitHub App
 ## Layout
 
 - `docs/PLAN.md` — decision table (D1–D29), architecture, schema, flows, formulas, UI states, risks, phases, open micro-decisions.
-- `docs/GITHUB_APP.md` — one-time setup for posting as `shadow[bot]`, plus the `github-actions[bot]` fallback.
+- `docs/GITHUB_APP.md` — one-time setup for posting as `shadow-sama-bot[bot]`, plus the `github-actions[bot]` fallback.
 - `assets/shadow-mark.svg` — the mark used in the README and the walkthrough header (PNG preview alongside).
 - `opendesign/mockups/shadow-logo/` — the mark's light/dark brand sheet and usage notes.
 - `src/skills/` — the three `SKILL.md` sources, embedded into the binary by `src/skills.ts`.
