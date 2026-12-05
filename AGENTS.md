@@ -20,17 +20,21 @@ bunx tsc --noEmit           # typecheck; CI runs this
 bun run build               # compiled single-file binary -> dist/shadow
 bun src/cli.ts --version    # 0.1.0 — the fresh-checkout check
 bun src/cli.ts config check # resolved config + the source of each value
+bun src/cli.ts review --format json  # local diff -> report (no model)
 ```
 
-`bun run check` runs typecheck and tests together.
+`bun run check` runs typecheck and tests together. CI installs the pinned
+toolchain (`ruff`, `eslint`, `biome`, `mypy`, `semgrep`, `gitleaks`); `tsc`
+comes from the dev dependencies. `test/tools-integration.test.ts` exercises
+every real CLI and skips only when its binary is absent.
 
-## Current state (2026-12-04)
+## Current state (2026-12-05)
 
 | Phase | State |
 | --- | --- |
 | 0 — Skeleton | **done**: package.json, tsconfig, `--version`/`--help` and per-command help, layered config loader (`src/config.ts`), CI, `.review.yml` |
 | 0 remaining | — |
-| 1 — Diff + tools | not started |
+| 1 — Diff + tools | **done**: `src/git.ts` diff/classify/caps, `src/tools.ts` runners + ruff findings, `src/report.ts` md/json, `test/fixtures/seeded-bug` |
 | 2 — Model + walkthrough | not started |
 | 3 — GitHub posting | not started |
 | 4 — Skills + describe | not started |
@@ -61,11 +65,13 @@ No `OPENCODE_API_KEY` is configured. It is not needed until phase 2, and must ne
 
 | Path | Owns | Phase |
 | --- | --- | --- |
-| `src/cli.ts` | argument routing, exit codes | 0 (done) |
-| `src/config.ts` | `.review.yml` + user defaults, validation, merge | 0 |
-| `src/git.ts` | merge-base, diff, classification, 500-line caps | 1 |
-| `src/tools.ts` | eslint/biome/tsc, ruff/mypy, semgrep, gitleaks | 1 |
-| `src/report.ts` | `ReviewReport` type, md/json/sarif | 1 |
+| `src/cli.ts` | argument routing, exit codes | 0–1 |
+| `src/config.ts` | `.review.yml` + user defaults, validation, merge | 0 (done) |
+| `src/version.ts` | shared `VERSION` constant | 0 |
+| `src/git.ts` | merge-base, diff, classification, 500-line caps | 1 (done) |
+| `src/tools.ts` | eslint/biome/tsc, ruff/mypy, semgrep, gitleaks | 1 (done) |
+| `src/report.ts` | `ReviewReport` type, md/json/sarif | 1 (done for md/json) |
+| `src/review.ts` | local pipeline coordinator (diff → tools → report) | 1 (done) |
 | `src/prompt.ts` | system + user prompt, injection defence | 2 |
 | `src/model.ts` | Go client, retry, request accounting | 2 |
 | `src/github.ts` | reviews, comments, check runs | 3 |

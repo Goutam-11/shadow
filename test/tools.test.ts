@@ -1,0 +1,126 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig } from "../src/config.ts";
+import type { DiffFile } from "../src/git.ts";
+import { runTools } from "../src/tools.ts";
+
+const roots: string[] = [];
+
+function scratch(): string {
+  const root = mkdtempSync(join(tmpdir(), "shadow-tools-"));
+  roots.push(root);
+  return root;
+}
+
+function write(root: string, path: string, content: string): void {
+  const absolute = join(root, path);
+  mkdirSync(join(absolute, ".."), { recursive: true });
+  writeFileSync(absolute, content);
+}
+
+function findRuff(): string | undefined {
+  const fromPath = Bun.which("ruff");
+  if (fromPath) return fromPath;
+  const local = join(import.meta.dir, "..", ".shadow", "home", ".local", "bin", "ruff");
+  return existsSync(local) ? local : undefined;
+}
+
+const python = `"""Bake plugin assets."""
+
+from pathlib import Path
+
+
+# The cache directory is not implemented yet.
+import os
+
+
+def bake(package: str) -> str:
+    return Path(package).stem
+`;
+
+function diffFile(content: string, ranges: DiffFile["ranges"]): DiffFile {
+  return {
+    path: "src/bake.py",
+    status: "added",
+    additions: content.split("\n").length - 1,
+    deletions: 0,
+    content,
+    ranges,
+    truncated: false,
+    keptLines: content.split("\n").length - 1,
+    totalLines: content.split("\n").length - 1,
+  };
+}
+
+const ruffPath = findRuff();
+const ruffTest = ruffPath === undefined ? test.skip : test;
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("runTools", () => {
+  ruffTest("ruff findings become ReviewReport findings on changed lines", () => {
+    const ruff = ruffPath;
+    if (ruff === undefined) return;
+
+    const root = scratch();
+    write(root, "pyproject.toml", "[project]\nname = \"fixture\"\nversion = \"0.0.0\"\n");
+    write(root, "src/bake.py", python);
+    const config = loadConfig({ cwd: root, home: join(root, "home") }).config;
+
+    const result = runTools({
+      cwd: root,
+      files: [diffFile(python, [{ start: 1, end: 12 }])],
+      config,
+      paths: { ruff },
+    });
+
+    const finding = result.findings.find((item) => item.rule === "ruff/F401");
+    expect(finding).toBeDefined();
+    expect(finding?.path).toBe("src/bake.py");
+    expect(finding?.line).toBe(7);
+    expect(finding?.severity).toBe("nit");
+    expect(finding?.category).toBe("style");
+    expect(finding?.evidence).toBe("ruff F401");
+    expect(result.notes.some((note) => note.includes("ruff"))).toBe(true);
+  });
+
+  ruffTest("a finding outside the changed hunks is dropped", () => {
+    const ruff = ruffPath;
+    if (ruff === undefined) return;
+
+    const root = scratch();
+    write(root, "pyproject.toml", "[project]\nname = \"fixture\"\nversion = \"0.0.0\"\n");
+    write(root, "src/bake.py", python);
+    const config = loadConfig({ cwd: root, home: join(root, "home") }).config;
+
+    const result = runTools({
+      cwd: root,
+      files: [diffFile(python, [{ start: 8, end: 12 }])],
+      config,
+      paths: { ruff },
+    });
+
+    expect(result.findings.some((item) => item.rule === "ruff/F401")).toBe(false);
+  });
+
+  test("a missing or crashed tool is a note, never a throw", () => {
+    const root = scratch();
+    write(root, "pyproject.toml", "[project]\nname = \"fixture\"\nversion = \"0.0.0\"\n");
+    write(root, "src/bake.py", python);
+    const config = loadConfig({ cwd: root, home: join(root, "home") }).config;
+
+    const result = runTools({
+      cwd: root,
+      files: [diffFile(python, [{ start: 1, end: 12 }])],
+      config,
+      paths: { ruff: join(root, "missing-ruff") },
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.notes.some((note) => note.includes("ruff"))).toBe(true);
+  });
+});

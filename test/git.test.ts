@@ -1,0 +1,137 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { GitError, readDiff } from "../src/git.ts";
+
+const roots: string[] = [];
+
+function git(root: string, args: readonly string[]): string {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr || result.stdout}`);
+  }
+  return result.stdout.trim();
+}
+
+function makeRepo(): string {
+  const root = mkdtempSync(join(tmpdir(), "shadow-git-"));
+  roots.push(root);
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "user.name", "shadow test"]);
+  git(root, ["config", "user.email", "test@shadow.local"]);
+  return root;
+}
+
+function write(root: string, path: string, content: string | Uint8Array): void {
+  const absolute = join(root, path);
+  mkdirSync(dirname(absolute), { recursive: true });
+  writeFileSync(absolute, content);
+}
+
+function commitAll(root: string): void {
+  git(root, ["add", "-A"]);
+  git(root, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"]);
+  git(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("readDiff", () => {
+  test("classifies lockfile, generated, vendor, binary and ignored files", () => {
+    const root = makeRepo();
+    write(root, "src/app.ts", "export const value = 1;\n");
+    write(root, "bun.lockb", "lockfileVersion: 1\n");
+    write(root, "dist/generated.js", "export const generated = 1;\n");
+    write(root, "vendor/lib.js", "module.exports = 1;\n");
+    write(root, "docs/readme.md", "docs\n");
+    write(root, "image.bin", new Uint8Array([0, 1, 2, 3]));
+    commitAll(root);
+
+    write(root, "src/app.ts", "export const value = 2;\n");
+    write(root, "bun.lockb", "lockfileVersion: 2\n");
+    write(root, "dist/generated.js", "export const generated = 2;\n");
+    write(root, "vendor/lib.js", "module.exports = 2;\n");
+    write(root, "docs/readme.md", "docs changed\n");
+    write(root, "image.bin", new Uint8Array([0, 9, 2, 3]));
+
+    const diff = readDiff({ cwd: root, baseRef: "origin/main", ignore: ["docs/**"] });
+    const reasons = Object.fromEntries(diff.skipped.map((file) => [file.path, file.reason]));
+
+    expect(diff.files.map((file) => file.path)).toEqual(["src/app.ts"]);
+    expect(reasons["bun.lockb"]).toBe("lockfile");
+    expect(reasons["dist/generated.js"]).toBe("generated");
+    expect(reasons["vendor/lib.js"]).toBe("vendor");
+    expect(reasons["image.bin"]).toBe("binary");
+    expect(reasons["docs/readme.md"]).toBe("ignored");
+    expect(diff.mergeBase).toBe(git(root, ["rev-parse", "HEAD"]));
+    expect(diff.headSha).toBe(diff.mergeBase);
+  });
+
+  test("caps a tracked file at 500 changed lines and records the truncation", () => {
+    const root = makeRepo();
+    write(root, "big.ts", "export const base = 0;\n");
+    commitAll(root);
+
+    const lines = Array.from({ length: 800 }, (_, index) => `export const v${index} = ${index};`);
+    write(root, "big.ts", `${lines.join("\n")}\n`);
+
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files[0];
+
+    expect(file?.path).toBe("big.ts");
+    expect(file?.truncated).toBe(true);
+    expect(file?.keptLines).toBe(500);
+    expect(file?.totalLines).toBeGreaterThan(500);
+    expect(file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0)).toBe(500);
+    expect(diff.truncated).toEqual([
+      { path: "big.ts", keptLines: 500, totalLines: file?.totalLines ?? 0 },
+    ]);
+  });
+
+  test("includes untracked files and caps each at 200 lines", () => {
+    const root = makeRepo();
+    write(root, "src/app.ts", "export const value = 1;\n");
+    commitAll(root);
+
+    write(root, "src/app.ts", "export const value = 2;\n");
+    const newLines = Array.from({ length: 300 }, (_, index) => `line ${index}`);
+    write(root, "src/new.ts", `${newLines.join("\n")}\n`);
+
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const untracked = diff.files.find((file) => file.path === "src/new.ts");
+
+    expect(diff.files.map((file) => file.path).sort()).toEqual(["src/app.ts", "src/new.ts"]);
+    expect(untracked?.status).toBe("added");
+    expect(untracked?.keptLines).toBe(200);
+    expect(untracked?.totalLines).toBe(300);
+    expect(diff.truncated).toContainEqual({ path: "src/new.ts", keptLines: 200, totalLines: 300 });
+  });
+
+  test("--staged reviews only the staged diff", () => {
+    const root = makeRepo();
+    write(root, "a.ts", "export const a = 1;\n");
+    write(root, "b.ts", "export const b = 1;\n");
+    commitAll(root);
+
+    write(root, "a.ts", "export const a = 2;\n");
+    git(root, ["add", "a.ts"]);
+    write(root, "b.ts", "export const b = 2;\n");
+    write(root, "c.ts", "export const c = 1;\n");
+
+    const diff = readDiff({ cwd: root, baseRef: "origin/main", staged: true });
+
+    expect(diff.files.map((file) => file.path)).toEqual(["a.ts"]);
+  });
+
+  test("a missing base ref is a GitError", () => {
+    const root = makeRepo();
+    write(root, "a.ts", "export const a = 1;\n");
+    commitAll(root);
+
+    expect(() => readDiff({ cwd: root, baseRef: "origin/missing" })).toThrow(GitError);
+  });
+});
