@@ -68,6 +68,7 @@ export async function runReview(args: readonly string[], options: CliOptions): P
       remote,
       branch,
       changedPaths: result.diagnostics.changedPaths,
+      diagnostics: result.diagnostics,
       log: (line) => console.error(line),
     });
     if (posted.code !== 0) return { code: posted.code, out: `${result.out}\n${posted.out}` };

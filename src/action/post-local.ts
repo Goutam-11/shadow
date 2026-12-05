@@ -1,6 +1,7 @@
 import type { ShadowConfig } from "../config.ts";
 import type { GitHubClient, Logger, PullRequestInfo } from "../github.ts";
 import type { ReviewReport } from "../report.ts";
+import type { ReviewDiagnostics } from "../review.ts";
 import { CheckReporter, decideConclusion, loadAnnotations } from "./check.ts";
 import { short } from "./helpers.ts";
 import { parsePriorFindings } from "./markers.ts";
@@ -17,6 +18,8 @@ export interface PostLocalReviewInput {
   /** Already-resolved PR (the `shadow pr <n>` path). */
   pr?: PullRequestInfo;
   changedPaths: readonly string[];
+  /** Tool outcomes from the local review; a crashed tool must fail the check. */
+  diagnostics?: ReviewDiagnostics;
   log?: Logger;
 }
 
@@ -73,7 +76,7 @@ export async function postLocalReview(input: PostLocalReviewInput): Promise<Acti
   });
   const decision = decideConclusion({
     report: input.report,
-    diagnostics: {
+    diagnostics: input.diagnostics ?? {
       outcomes: [],
       attempted: [],
       allAttemptedFailed: false,

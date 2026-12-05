@@ -18,7 +18,6 @@ export function parsePriorFindings(comments: readonly ReviewComment[]): PriorFin
       id,
       path: comment.path,
       severity: header?.severity ?? "minor",
-      ...(header?.rule === undefined ? {} : { rule: header.rule }),
       title: header?.title ?? "prior finding",
       commentId: comment.id,
     });
@@ -46,7 +45,7 @@ function parseMarkerSuffix(body: string, prefix: string): string | undefined {
   return match?.[1];
 }
 
-function parseInlineHeader(body: string): { severity: PriorFindingSummary["severity"]; title: string; rule?: string } | undefined {
+function parseInlineHeader(body: string): { severity: PriorFindingSummary["severity"]; title: string } | undefined {
   const match = /^\*\*(blocker|major|minor|nit) · ([a-z]+)\*\* — (.+)$/m.exec(body);
   if (match === null) return undefined;
   return {
