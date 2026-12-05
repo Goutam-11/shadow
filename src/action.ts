@@ -329,9 +329,7 @@ async function runReview(
     const issueComments = await client.listIssueComments(owner, repo, number);
     const reviewComments = await client.listReviewComments(owner, repo, number);
     const prior = parsePriorFindings(reviewComments);
-    const priorWalkthrough = issueComments.find(
-      (comment) => parseReviewMarker(comment.body) !== undefined,
-    )?.body;
+    const priorWalkthrough = latestMarkerComment(issueComments)?.body;
 
     const { baseRef, delta } = selectBase({
       cwd: input.cwd,
@@ -627,9 +625,7 @@ export async function publishReview(input: PublishInput): Promise<PublishOutcome
     ...(extraFindings.length === 0 ? {} : { extraFindings }),
   });
 
-  const markerComment = input.existingIssueComments.find(
-    (comment) => parseReviewMarker(comment.body) !== undefined,
-  );
+  const markerComment = latestMarkerComment(input.existingIssueComments);
   const walkthroughCommentId =
     markerComment === undefined
       ? (await input.client.createIssueComment(input.owner, input.repo, input.number, walkthroughBody)).id
@@ -998,9 +994,15 @@ function parseInlineHeader(body: string): { severity: PriorFindingSummary["sever
 }
 
 function findReviewedSha(comments: readonly IssueComment[]): string | undefined {
-  for (const comment of comments) {
-    const sha = parseReviewMarker(comment.body);
-    if (sha !== undefined) return sha;
+  const marker = latestMarkerComment(comments);
+  return marker === undefined ? undefined : parseReviewMarker(marker.body);
+}
+
+/** A PR can accumulate stale marker comments; the newest one is the state. */
+function latestMarkerComment(comments: readonly IssueComment[]): IssueComment | undefined {
+  for (let index = comments.length - 1; index >= 0; index -= 1) {
+    const comment = comments[index];
+    if (comment !== undefined && parseReviewMarker(comment.body) !== undefined) return comment;
   }
   return undefined;
 }

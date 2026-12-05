@@ -980,6 +980,25 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     expect(fake.replies.some((reply) => reply.commentId === 502)).toBe(false);
   });
 
+  test("the latest marker comment is updated when stale markers exist", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const stale = `<!-- shadow:review v1 sha=${"a".repeat(40)} -->\nold`;
+    const fake = new FakeGitHub({
+      pr,
+      files: changedFiles(),
+      issueComments: [issueComment(50, stale), issueComment(51, `<!-- shadow:review v1 sha=${"b".repeat(40)} -->\nnew`)],
+    });
+
+    await runFixture({ repo, pr, fake, model: recordedClient(modelBody([])) });
+
+    expect(fake.issueComments).toHaveLength(2);
+    expect(fake.issueComments[0]?.body).toBe(stale);
+    expect(fake.issueComments[1]?.body).toContain("## shadow review");
+    expect(fake.issueComments[1]?.body).toContain(`sha=${repo.headSha}`);
+  });
+
   test("a force-push reviews the full diff and says so without claiming fixed", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);
