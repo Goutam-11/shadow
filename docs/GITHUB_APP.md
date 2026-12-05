@@ -17,7 +17,10 @@ the repos it reviews. The "multi-tenant GitHub App" non-goal still holds.
 2. `Mint a shadow App token` runs only when both secrets are present, using
    [`actions/create-github-app-token@v3`](https://github.com/actions/create-github-app-token).
    That action is CI-only (GitHub-maintained); it adds no runtime dependency to
-   shadow.
+   shadow. It currently warns that the `app-id` input is deprecated in favour of
+   `client-id`: `SHADOW_APP_ID` holds the numeric App id, which `app-id`
+   expects, so keep `app-id`. Switching to `client-id` would require storing the
+   App's Client ID in the secret instead.
 3. `Run shadow` gets
    `GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}`. With
    the secrets absent the empty output falls through to `github.token` and the
