@@ -113,6 +113,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     if (tsFiles.length === 0) return skip("tsc", "no TypeScript/JavaScript files changed");
     const command = resolve("tsc", cwd, paths);
     if (command === undefined) return skip("tsc", `not installed (pinned ${TOOL_PINS.tsc})`);
+    const pin = pinnedFailure("tsc", command, cwd);
+    if (pin !== undefined) return skip("tsc", pin);
 
     const result = execute(command, ["--noEmit", "--pretty", "false"], cwd, timeoutMs);
     if (isMissing(result)) return skip("tsc", `not installed (pinned ${TOOL_PINS.tsc})`);
@@ -148,6 +150,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     if (!isEnabled(config.tools.eslint, true)) return skip("eslint", "disabled by tools.eslint");
     const command = resolve("eslint", cwd, paths);
     if (command === undefined) return skip("eslint", `not installed (pinned ${TOOL_PINS.eslint})`);
+    const pin = pinnedFailure("eslint", command, cwd);
+    if (pin !== undefined) return skip("eslint", pin);
     const targets = files
       .filter((file) => file.status !== "deleted" && /\.(?:[cm]?[jt]sx?)$/.test(file.path))
       .map((file) => file.path);
@@ -201,6 +205,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     if (!isEnabled(config.tools.biome, true)) return skip("biome", "disabled by tools.biome");
     const command = resolve("biome", cwd, paths);
     if (command === undefined) return skip("biome", `not installed (pinned ${TOOL_PINS.biome})`);
+    const pin = pinnedFailure("biome", command, cwd);
+    if (pin !== undefined) return skip("biome", pin);
     const targets = tsFiles.map((file) => file.path);
     if (targets.length === 0) return skip("biome", "no JavaScript/TypeScript files changed");
 
@@ -256,6 +262,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     }
     const command = resolve("ruff", cwd, paths);
     if (command === undefined) return skip("ruff", `not installed (pinned ${TOOL_PINS.ruff})`);
+    const pin = pinnedFailure("ruff", command, cwd);
+    if (pin !== undefined) return skip("ruff", pin);
 
     const result = execute(
       command,
@@ -307,6 +315,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     }
     const command = resolve("mypy", cwd, paths);
     if (command === undefined) return skip("mypy", `not installed (pinned ${TOOL_PINS.mypy})`);
+    const pin = pinnedFailure("mypy", command, cwd);
+    if (pin !== undefined) return skip("mypy", pin);
 
     const result = execute(
       command,
@@ -342,6 +352,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     if (!isEnabled(config.tools.semgrep, true)) return skip("semgrep", "disabled by tools.semgrep");
     const command = resolve("semgrep", cwd, paths);
     if (command === undefined) return skip("semgrep", `not installed (pinned ${TOOL_PINS.semgrep})`);
+    const pin = pinnedFailure("semgrep", command, cwd);
+    if (pin !== undefined) return skip("semgrep", pin);
     const ruleConfig = [".semgrep.yml", ".semgrep.yaml", "semgrep.yml", "semgrep.yaml"].find((name) =>
       existsSync(join(cwd, name)),
     );
@@ -404,6 +416,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     }
     const command = resolve("gitleaks", cwd, paths);
     if (command === undefined) return skip("gitleaks", `not installed (pinned ${TOOL_PINS.gitleaks})`);
+    const pin = pinnedFailure("gitleaks", command, cwd);
+    if (pin !== undefined) return skip("gitleaks", pin);
 
     const result = execute(
       command,
@@ -492,6 +506,18 @@ function resolve(name: ToolName, cwd: string, paths: ToolPaths): string | undefi
     if (existsSync(local)) return local;
   }
   return Bun.which(name) ?? undefined;
+}
+
+function pinnedFailure(name: ToolName, command: string, cwd: string): string | undefined {
+  const result = execute(command, ["--version"], cwd, 10_000);
+  if (isMissing(result)) return `not installed (pinned ${TOOL_PINS[name]})`;
+  const output = `${result.stdout}\n${result.stderr}`;
+  const found = /(\d+\.\d+\.\d+)/.exec(output)?.[1];
+  if (found === undefined) return `version unavailable (pinned ${TOOL_PINS[name]})`;
+  if (found !== TOOL_PINS[name]) {
+    return `version mismatch (pinned ${TOOL_PINS[name]}; found ${found})`;
+  }
+  return undefined;
 }
 
 function execute(
