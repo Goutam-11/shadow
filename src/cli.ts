@@ -2,14 +2,18 @@
 /**
  * shadow — personal pull-request reviewer.
  *
- * Phase 0: argument routing, per-command help, and the config loader. The
- * pipeline (diff → tools → prompt → model → report → GitHub) starts at phase 1;
- * see docs/PLAN.md §9.
+ * Phase 0: argument routing, per-command help, and the config loader.
+ * Phase 1: `shadow review` runs the local diff + deterministic tools pipeline.
  */
 
 import { ConfigError, formatConfigCheck, loadConfig } from "./config.ts";
+import { GitError } from "./git.ts";
+import { reviewLocal } from "./review.ts";
+import type { ReportFormat } from "./report.ts";
+import type { ToolPaths } from "./tools.ts";
+import { VERSION } from "./version.ts";
 
-export const VERSION = "0.1.0";
+export { VERSION };
 
 const USAGE = `shadow ${VERSION} — personal pull-request reviewer
 
@@ -39,14 +43,14 @@ const REVIEW_HELP = `shadow review — review local changes against origin/main
 Usage: shadow review [options]
 
 Options:
-  --format <md|json|sarif>  Output format (default: md)                        [D19]
-  --staged                  Review the staged diff instead of the working tree  [D18]
-  --branch <ref>            Base ref (default: origin/main)                    [D18]
-  --post                    Write the review to the branch's GitHub PR         [D22]
-  --suppress <rule>         Drop a rule for this run (repeatable)              [D21]
+  --format <md|json>        Output format (default: md); sarif lands in phase 5   [D19]
+  --staged                  Review the staged diff instead of the working tree     [D18]
+  --branch <ref>            Base ref (default: origin/main)                       [D18]
+  --post                    Write the review to the branch's GitHub PR            [D22]
+  --suppress <rule>         Drop a rule for this run (repeatable)                 [D21]
   -h, --help                Print this help
 
-docs/PLAN.md §9 phase 1 implements this command.`;
+Phase 1 runs git, deterministic tools and the report serialisers. No model.`;
 
 const DESCRIBE_HELP = `shadow describe — write a PR body in the repo's template
 
@@ -63,8 +67,8 @@ const PR_HELP = `shadow pr — review or respond to a pull request
 Usage: shadow pr <number> [options]
 
 Options:
-  --format <md|json|sarif>  Output format (default: md)          [D19]
-  --post                    Write to GitHub (writes require this) [D22]
+  --format <md|json>        Output format (default: md); sarif lands in phase 5 [D19]
+  --post                    Write to GitHub (writes require this)               [D22]
   -h, --help                Print this help
 
 docs/PLAN.md §9 phase 3 implements this command.`;
@@ -115,6 +119,7 @@ export interface CliResult {
 export interface CliOptions {
   cwd?: string;
   home?: string;
+  toolPaths?: ToolPaths;
 }
 
 export function run(argv: readonly string[], options: CliOptions = {}): CliResult {
@@ -166,8 +171,62 @@ function runConfig(args: readonly string[], options: CliOptions): CliResult {
 function runReview(args: readonly string[], options: CliOptions): CliResult {
   if (hasHelp(args)) return { code: 0, out: REVIEW_HELP };
 
+  let format: ReportFormat = "md";
+  let staged = false;
+  let baseRef = "origin/main";
+  let post = false;
+  const suppress: string[] = [];
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "--staged") {
+      staged = true;
+      continue;
+    }
+    if (arg === "--post") {
+      post = true;
+      continue;
+    }
+    if (arg === "--format" || arg === "--branch" || arg === "--suppress") {
+      const value = args[index + 1];
+      if (value === undefined || value.startsWith("-")) {
+        return { code: 2, out: `missing value for ${arg}\n\n${REVIEW_HELP}` };
+      }
+      index += 1;
+      if (arg === "--format") {
+        if (value !== "md" && value !== "json") {
+          if (value === "sarif") {
+            return {
+              code: 2,
+              out: "review --format sarif is not implemented until phase 5; use md or json",
+            };
+          }
+          return { code: 2, out: `unknown format: ${value}\n\n${REVIEW_HELP}` };
+        }
+        format = value;
+      } else if (arg === "--branch") {
+        baseRef = value;
+      } else {
+        suppress.push(value);
+      }
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return { code: 2, out: `unknown option for review: ${arg}\n\n${REVIEW_HELP}` };
+    }
+    return { code: 2, out: `review takes no positional arguments: ${arg}\n\n${REVIEW_HELP}` };
+  }
+
+  if (post) {
+    return {
+      code: 2,
+      out: "review --post is not implemented until phase 3; local reviews only print",
+    };
+  }
+
+  let config;
   try {
-    loadConfig(options);
+    config = loadConfig(options).config;
   } catch (error) {
     if (error instanceof ConfigError) {
       return { code: 2, out: `invalid config: ${error.message}` };
@@ -175,7 +234,24 @@ function runReview(args: readonly string[], options: CliOptions): CliResult {
     throw error;
   }
 
-  return { code: 2, out: "review: not implemented yet — see docs/PLAN.md §9" };
+  try {
+    const result = reviewLocal({
+      cwd: options.cwd ?? process.cwd(),
+      config,
+      baseRef,
+      staged,
+      format,
+      suppress,
+      ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    });
+    return { code: result.code, out: result.out };
+  } catch (error) {
+    if (error instanceof GitError) return { code: 2, out: `review failed: ${error.message}` };
+    return {
+      code: 2,
+      out: `review failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
 }
 
 function hasHelp(args: readonly string[]): boolean {

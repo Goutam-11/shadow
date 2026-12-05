@@ -71,8 +71,10 @@ shadow/
 ├── src/
 │   ├── cli.ts                      arg parsing (node:util parseArgs), command routing
 │   ├── config.ts                   .review.yml + user defaults, validation, merge
+│   ├── version.ts                  shared VERSION constant
 │   ├── git.ts                      merge-base, diff, classify, caps        [only git caller]
 │   ├── tools.ts                    eslint/biome/tsc, ruff/mypy, semgrep, gitleaks
+│   ├── review.ts                   local pipeline: diff -> tools -> report
 │   ├── prompt.ts                   system + user prompt, injection defence
 │   ├── model.ts                    OpenCode Go client, retry, request accounting
 │   ├── report.ts                   ReviewReport type + md/json/sarif         [only serializer]

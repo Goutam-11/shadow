@@ -51,7 +51,7 @@ describe("shadow cli", () => {
   });
 
   test("planned commands exit 2 pointing at the plan", () => {
-    for (const command of ["review", "describe", "pr", "fix", "skills"]) {
+    for (const command of ["describe", "pr", "fix", "skills"]) {
       const result = run([command]);
       expect(result.code).toBe(2);
       expect(result.out).toContain("docs/PLAN.md §9");
@@ -101,7 +101,7 @@ describe("shadow cli", () => {
     });
   });
 
-  test("review loads and validates config before reporting that it is unimplemented", () => {
+  test("review exits 2 on invalid config before touching git", () => {
     withScratch((cwd, home) => {
       writeFileSync(join(cwd, ".review.yml"), "modl: kimi-k3\n");
 
