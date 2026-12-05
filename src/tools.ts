@@ -194,12 +194,12 @@ export function runTools(options: RunToolsOptions): ToolsResult {
       skip("eslint", "no package.json");
       return;
     }
-    if (!hasEslintConfig(cwd)) {
-      skip("eslint", "no eslint config");
-      return;
-    }
     if (!isEnabled(config.tools.eslint, true)) {
       skip("eslint", "disabled by tools.eslint");
+      return;
+    }
+    if (!hasEslintConfig(cwd)) {
+      skip("eslint", "no eslint config");
       return;
     }
     const command = resolve("eslint", cwd, paths);
@@ -279,12 +279,12 @@ export function runTools(options: RunToolsOptions): ToolsResult {
       skip("biome", "no package.json");
       return;
     }
-    if (!hasBiomeConfig(cwd)) {
-      skip("biome", "no biome config");
-      return;
-    }
     if (!isEnabled(config.tools.biome, true)) {
       skip("biome", "disabled by tools.biome");
+      return;
+    }
+    if (!hasBiomeConfig(cwd)) {
+      skip("biome", "no biome config");
       return;
     }
     const command = resolve("biome", cwd, paths);
