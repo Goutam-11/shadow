@@ -2,7 +2,7 @@
 
 **A personal pull-request reviewer with CodeRabbit-like reviews, on infrastructure you already pay for.**
 
-**Status: phase 1 complete.** `shadow review --format json` runs the local diff, classifies and caps files, runs the deterministic tools, and emits the report; no model or network call is involved yet. The real CLI parsers for tsc, eslint, biome, ruff, mypy, semgrep and gitleaks are covered by integration tests. [`docs/PLAN.md`](docs/PLAN.md) is the contract.
+**Status: phase 2 implemented.** `shadow review` now builds a numbered-hunk prompt, calls the OpenCode Go API through a plain `fetch` client, validates model output against hunk anchors, and renders the walkthrough with one mermaid diagram. Recorded responses cover CI; the live run is opt-in behind `SHADOW_LIVE=1` and `OPENCODE_API_KEY`. [`docs/PLAN.md`](docs/PLAN.md) is the contract.
 
 Two surfaces, one engine:
 

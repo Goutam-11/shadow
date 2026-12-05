@@ -55,12 +55,12 @@ const report: ReviewReport = {
 
 describe("report formulas", () => {
   test("finding ids are stable and normalise the title", () => {
-    const first = findingId("src/bake.py", 7, "ruff/F401", "`os` imported but unused");
-    const second = findingId("src/bake.py", 7, "ruff/F401", "  `OS` IMPORTED BUT UNUSED  ");
+    const first = findingId("src/bake.py", "ruff/F401", "`os` imported but unused");
+    const second = findingId("src/bake.py", "ruff/F401", "  `OS` IMPORTED BUT UNUSED  ");
 
     expect(first).toBe(second);
     expect(first).toMatch(/^[0-9a-f]{8}$/);
-    expect(first).not.toBe(findingId("src/bake.py", 8, "ruff/F401", "`os` imported but unused"));
+    expect(first).not.toBe(findingId("src/bake.py", "ruff/F811", "`os` imported but unused"));
   });
 
   test("severity counts include every level", () => {

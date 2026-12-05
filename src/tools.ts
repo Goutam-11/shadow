@@ -507,7 +507,7 @@ function makeFinding(
   evidence: string,
 ): Finding {
   return {
-    id: findingId(path, line, rule, title),
+    id: findingId(path, rule, title),
     rule,
     severity,
     category,

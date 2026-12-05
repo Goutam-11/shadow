@@ -8,6 +8,7 @@
 
 import { ConfigError, formatConfigCheck, loadConfig } from "./config.ts";
 import { GitError } from "./git.ts";
+import { ModelError, createOpenCodeClient, type ModelClient } from "./model.ts";
 import { reviewLocal } from "./review.ts";
 import type { ReportFormat } from "./report.ts";
 import type { ToolPaths } from "./tools.ts";
@@ -120,9 +121,10 @@ export interface CliOptions {
   cwd?: string;
   home?: string;
   toolPaths?: ToolPaths;
+  modelClient?: ModelClient;
 }
 
-export function run(argv: readonly string[], options: CliOptions = {}): CliResult {
+export async function run(argv: readonly string[], options: CliOptions = {}): Promise<CliResult> {
   const first = argv[0] ?? "";
 
   if (first === "") return { code: 2, out: USAGE };
@@ -132,7 +134,7 @@ export function run(argv: readonly string[], options: CliOptions = {}): CliResul
   const rest = argv.slice(1);
 
   if (first === "config") return runConfig(rest, options);
-  if (first === "review") return runReview(rest, options);
+  if (first === "review") return await runReview(rest, options);
 
   const plannedHelp = PLANNED_HELP[first];
   if (plannedHelp !== undefined) {
@@ -168,7 +170,7 @@ function runConfig(args: readonly string[], options: CliOptions): CliResult {
   }
 }
 
-function runReview(args: readonly string[], options: CliOptions): CliResult {
+async function runReview(args: readonly string[], options: CliOptions): Promise<CliResult> {
   if (hasHelp(args)) return { code: 0, out: REVIEW_HELP };
 
   let format: ReportFormat = "md";
@@ -234,10 +236,24 @@ function runReview(args: readonly string[], options: CliOptions): CliResult {
     throw error;
   }
 
+  let modelClient = options.modelClient;
+  if (modelClient === undefined) {
+    const apiKey = process.env.OPENCODE_API_KEY;
+    modelClient =
+      apiKey === undefined || apiKey === ""
+        ? {
+            complete: async () => {
+              throw new ModelError("OPENCODE_API_KEY is not set", 0);
+            },
+          }
+        : createOpenCodeClient({ apiKey, model: config.model });
+  }
+
   try {
-    const result = reviewLocal({
+    const result = await reviewLocal({
       cwd: options.cwd ?? process.cwd(),
       config,
+      modelClient,
       baseRef,
       staged,
       format,
@@ -259,7 +275,7 @@ function hasHelp(args: readonly string[]): boolean {
 }
 
 if (import.meta.main) {
-  const result = run(process.argv.slice(2));
+  const result = await run(process.argv.slice(2));
   if (result.out) {
     if (result.code === 0) console.log(result.out);
     else console.error(result.out);
