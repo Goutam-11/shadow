@@ -310,6 +310,8 @@ describe("phase 3 — first review (F1)", () => {
     expect(fake.issueComments).toHaveLength(1);
     const walkthrough = fake.issueComments[0]?.body ?? "";
     expect(walkthrough.startsWith(`<!-- shadow:review v1 sha=${repo.headSha} -->`)).toBe(true);
+    expect(walkthrough).toContain("**shadow**");
+    expect(walkthrough).toContain("assets/shadow-mark.svg");
     expect(walkthrough).toContain("```mermaid");
     expect(walkthrough).not.toContain("logic/ordering — ");
 

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>shadow — mark</title>
+  <style>
+    :root {
+      --ink: #161b22;
+      --muted: #57606a;
+      --line: #d0d7de;
+      --paper: #f6f8fa;
+      --amber: #f0b35b;
+      --night: #0d1117;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: #fff;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 32px 40px;
+      border-bottom: 1px solid var(--line);
+    }
+    header img { width: 56px; height: 56px; }
+    header h1 { margin: 0; font-size: 30px; letter-spacing: -1.2px; }
+    header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    main { padding: 32px 40px 56px; max-width: 980px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .panel {
+      border: 1px solid var(--line);
+      padding: 28px;
+      min-height: 250px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .panel.dark { background: var(--night); border-color: #30363d; color: #e6edf3; }
+    .row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .row img { display: block; }
+    .size { color: var(--muted); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .dark .size { color: #8b949e; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.4px; color: var(--muted); margin: 34px 0 12px; }
+    .swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .swatch { border: 1px solid var(--line); padding: 10px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .chip { height: 44px; margin-bottom: 8px; border: 1px solid rgba(0,0,0,.08); }
+    ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+    .wordmark { font-size: 42px; font-weight: 600; letter-spacing: -2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="shadow-mark.svg" alt="">
+    <div>
+      <h1>shadow</h1>
+      <p>Personal pull-request reviewer · mark and usage</p>
+    </div>
+  </header>
+
+  <main>
+    <div class="grid">
+      <section class="panel">
+        <div class="row">
+          <img src="shadow-mark.svg" width="96" height="96" alt="">
+          <span class="wordmark">shadow</span>
+        </div>
+        <div class="row">
+          <img src="shadow-mark.svg" width="32" height="32" alt=""><span class="size">32</span>
+          <img src="shadow-mark.svg" width="16" height="16" alt=""><span class="size">16</span>
+        </div>
+      </section>
+      <section class="panel dark">
+        <div class="row">
+          <img src="shadow-mark.svg" width="96" height="96" alt="">
+          <span class="wordmark">shadow</span>
+        </div>
+        <div class="row">
+          <img src="shadow-mark.svg" width="32" height="32" alt=""><span class="size">32</span>
+          <img src="shadow-mark.svg" width="16" height="16" alt=""><span class="size">16</span>
+        </div>
+      </section>
+    </div>
+
+    <h2>Idea</h2>
+    <ul>
+      <li>An eclipse: a dark disc with a warm crescent — the shadow is the point.</li>
+      <li>One bright edge is the finding; the dark body is the review. No lens, no magnifier, no checkmark.</li>
+      <li>Works at 16 px in a GitHub comment and at 56 px in the README. The mark alone carries the brand; the wordmark is lowercase and quiet.</li>
+      <li>Reads on light and dark surfaces because the crescent and the ring are both mid-tone.</li>
+      <li>No gradients, no emoji, no dependency on a proprietary font for the mark.</li>
+    </ul>
+
+    <h2>Colour</h2>
+    <div class="swatches">
+      <div class="swatch"><div class="chip" style="background:#161b22"></div>ink · #161b22</div>
+      <div class="swatch"><div class="chip" style="background:#f0b35b"></div>signal · #f0b35b</div>
+      <div class="swatch"><div class="chip" style="background:#8b949e"></div>ring · #8b949e</div>
+    </div>
+
+    <h2>Usage</h2>
+    <ul>
+      <li>Comment and README: mark plus the word <code>shadow</code>; never stretch, recolour or add a glow.</li>
+      <li>Minimum size 16 px; clear space equal to the disc radius on every side.</li>
+      <li>The GitHub author is <code>github-actions[bot]</code> by design (D24). The mark and the heading do the branding; the account name is not a logo.</li>
+    </ul>
+  </main>
+</body>
+</html>

@@ -135,6 +135,8 @@ export const REVIEW_MARKER_PREFIX = "<!-- shadow:review v1 sha=";
 export const ERROR_MARKER_PREFIX = "<!-- shadow:error v1 sha=";
 export const FINDING_MARKER_PREFIX = "<!-- shadow:f=";
 export const FIXED_MARKER_PREFIX = "<!-- shadow:fixed sha=";
+export const SHADOW_LOGO_URL =
+  "https://raw.githubusercontent.com/Goutam-11/shadow/main/assets/shadow-mark.svg";
 
 export function reviewMarker(headSha: string): string {
   return `${REVIEW_MARKER_PREFIX}${headSha} -->`;
@@ -183,6 +185,8 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
 
   const lines: string[] = [
     extras.marker,
+    `<img src="${SHADOW_LOGO_URL}" width="16" height="16" alt=""> **shadow**`,
+    "",
     `## shadow review — ${heading}`,
     "",
     `> ${report.summary.oneLine}`,
@@ -280,6 +284,8 @@ export function renderInlineComment(finding: Finding): string {
 export function renderFailureComment(input: { headSha: string; message: string }): string {
   return [
     errorMarker(input.headSha),
+    `<img src="${SHADOW_LOGO_URL}" width="16" height="16" alt=""> **shadow**`,
+    "",
     "## shadow could not review this PR",
     "",
     `> ${input.message}`,
@@ -294,6 +300,8 @@ export function renderResolvedFailureComment(input: {
 }): string {
   return [
     errorMarker(input.headSha),
+    `<img src="${SHADOW_LOGO_URL}" width="16" height="16" alt=""> **shadow**`,
+    "",
     "## shadow recovered",
     "",
     `The previous failure was resolved by the review at \`${shortSha(input.resolvedSha)}\`.`,
@@ -307,6 +315,8 @@ export function renderPartialFailureComment(input: {
 }): string {
   return [
     errorMarker(input.headSha),
+    `<img src="${SHADOW_LOGO_URL}" width="16" height="16" alt=""> **shadow**`,
+    "",
     "## shadow reviewed this PR with partial posting",
     "",
     `> ${input.failed} of ${input.total} inline comments could not be posted. Nothing else is wrong; the findings are listed in the walkthrough.`,

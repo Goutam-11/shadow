@@ -598,7 +598,44 @@ export function sanitiseDiagram(value: string): string | undefined {
   ) {
     return undefined;
   }
-  return diagram;
+  return sanitiseMermaidLabels(diagram);
+}
+
+/**
+ * Mermaid flowchart labels are not JavaScript: an unquoted `A[add(left, right)]`
+ * is a parse error (`(` starts a round node). Quote every bracket/brace/edge
+ * label so punctuation is data. Sequence and other diagram types are left alone.
+ */
+export function sanitiseMermaidLabels(diagram: string): string {
+  const keyword = diagram.trimStart().split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (keyword !== "flowchart" && keyword !== "graph") return diagram;
+
+  return diagram
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trimStart();
+      if (/^(?:%%|style\b|classDef\b|linkStyle\b|click\b|subgraph\b|end\b|direction\b)/.test(trimmed)) {
+        return line;
+      }
+      let next = line;
+      next = next.replace(
+        /(\b[A-Za-z_][\w.-]*\s*)\[([^\]]*)\]/g,
+        (_match, prefix: string, label: string) => `${prefix}[${quoteMermaidLabel(label)}]`,
+      );
+      next = next.replace(
+        /(\b[A-Za-z_][\w.-]*\s*)\{([^}]*)\}/g,
+        (_match, prefix: string, label: string) => `${prefix}{${quoteMermaidLabel(label)}}`,
+      );
+      next = next.replace(/\|([^|]*)\|/g, (_match, label: string) => `|${quoteMermaidLabel(label)}|`);
+      return next;
+    })
+    .join("\n");
+}
+
+function quoteMermaidLabel(label: string): string {
+  const trimmed = label.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed;
+  return `"${trimmed.replace(/"/g, "'")}"`;
 }
 
 function extractJson(content: string): unknown {
