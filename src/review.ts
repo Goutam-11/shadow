@@ -84,6 +84,8 @@ export interface ParsedModelReview {
   findings: Finding[];
   dropped: number;
   suggestionsDropped: number;
+  /** The model omitted walkthrough; the pipeline generates files and diagram. */
+  walkthroughMissing: boolean;
 }
 
 interface ParsedFinding {
@@ -171,6 +173,9 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   const findings = dedupe(sortFindings([...toolFindings, ...modelFindings]));
 
   const risks = [...parsed.walkthrough.risks, ...tools.notes];
+  if (parsed.walkthroughMissing) {
+    risks.push("the model omitted the walkthrough; files and diagram were generated from the diff");
+  }
   if (parsed.dropped > 0) {
     risks.push(
       `${parsed.dropped} model finding(s) dropped: invalid fields or outside the changed hunks.`,
@@ -240,10 +245,8 @@ export function parseModelReview(
     throw new ModelOutputError("model output summary.oneLine must be a string");
   }
 
-  const walkthrough = root.walkthrough;
-  if (!isRecord(walkthrough)) {
-    throw new ModelOutputError("model output walkthrough must be an object");
-  }
+  const walkthroughMissing = !isRecord(root.walkthrough);
+  const walkthrough = isRecord(root.walkthrough) ? root.walkthrough : {};
   const walkthroughFiles = parseWalkthroughFiles(walkthrough.files, files);
   const diagram = typeof walkthrough.diagram === "string" ? sanitiseDiagram(walkthrough.diagram) : undefined;
   const risks = Array.isArray(walkthrough.risks)
@@ -292,6 +295,7 @@ export function parseModelReview(
     findings,
     dropped,
     suggestionsDropped,
+    walkthroughMissing,
   };
 }
 

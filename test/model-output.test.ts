@@ -107,6 +107,15 @@ describe("model output validation", () => {
     expect(parsed.walkthrough.diagram).not.toContain("```");
   });
 
+  test("a missing walkthrough is generated instead of failing the review", () => {
+    const parsed = parseModelReview(body({ walkthrough: null }), [file], 20);
+
+    expect(parsed.walkthroughMissing).toBe(true);
+    expect(parsed.walkthrough.files).toEqual([]);
+    expect(parsed.walkthrough.assessment).toEqual([]);
+    expect(parsed.findings).toHaveLength(1);
+  });
+
   test("rejects a root without the required summary", () => {
     expect(() => parseModelReview('{"findings":[]}', [file], 20)).toThrow(ModelOutputError);
     expect(() => parseModelReview("not json", [file], 20)).toThrow(ModelOutputError);
