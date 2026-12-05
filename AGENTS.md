@@ -44,7 +44,7 @@ every real CLI and skips only when its binary is absent.
 | 2 — Model + walkthrough | **done**: prompt/model/validation/md walkthrough; recorded and live `deepseek-v4.1-flash` runs pass |
 | 3 — GitHub posting | **done**: `src/github.ts` REST writer, `src/action.ts` routing/posting, `review.yml`, check run + status fallback, marker dedupe, delta re-review, suggestion anchors; live on #11 and throwaway #12 |
 | 4 — Skills + describe | **done**: three embedded `SKILL.md` sources, `shadow skills install`, `describe`, `pr review|describe|ask`; live `describe` run and DSH install |
-| 5 — Hardening | **in progress**: GitHub App identity with a `github-actions[bot]` fallback (D24), inline noise policy; SARIF, request guard, skip labels and the `v0.1.0` tag remain |
+| 5 — Hardening | **in progress**: GitHub App identity with a `github-actions[bot]` fallback (D24), inline noise policy, Biome + local Semgrep rules; SARIF, request guard, skip labels and the `v0.1.0` tag remain |
 
 A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be committed. CI uses the recorded response and does not need the key.
 
@@ -101,6 +101,7 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 - `@shadow describe` patches the PR body only when it already contains `<!-- shadow:describe -->`; `@shadow ask` strips `@`-mentions from the answer before posting.
 - The `review.yml` guard job blocks fork PRs before checkout. Same-repo PR code is trusted (D6, one owner); do not add a machine account or a PAT to "fix" that. The optional App token below is for write authorship only, never for the guard.
 - Bot identity is a single-user GitHub App (D24). `review.yml` mints an installation token with `actions/create-github-app-token@v3` only when `SHADOW_APP_ID` + `SHADOW_APP_PRIVATE_KEY` exist, and passes it as `GITHUB_TOKEN` (`shadow-sama-bot[bot]`); without them it falls back to `github.token` (`github-actions[bot]`). Never print or commit the private key. Setup: `docs/GITHUB_APP.md`.
+- `biome.json` (linter preset, formatter off) and `.semgrep.yml` (four offline rules) are what make those tools actually run. The tool runner only lints **changed** files, so a PR that touches no TS/JS shows `no JavaScript/TypeScript files changed`. Semgrep intentionally uses only the local rules file; never point it at a network registry in CI.
 - Inline noise is capped by `budget.maxInlineComments` (default 5, hard cap 20): only blockers and majors with a committable suggestion go inline; everything else is collapsed in the walkthrough but still annotated on the check. `publishReview` clamps a repo value above 20. Do not raise `MODEL_FINDING_CAP` (20) to change this.
 - GitHub Free includes $12/month of Actions compute on private repos; public repos are free. A review must fit in a few minutes.
 - `bunx shadow` is a consumer-installed check, not a fresh-checkout check: `bunx` looks in the current project's `node_modules/.bin` or the registry. In this checkout use `bun src/cli.ts --version`; the installed binary is `shadow --version`.

@@ -17,7 +17,7 @@ review:
     - "dist/**"
   rules: {}
 tools:
-  eslint: off   # no eslint config yet; tsc is the gate
+  eslint: off   # Biome is the lint gate; ESLint would duplicate it
   ruff: auto
   mypy: false
   semgrep: true
