@@ -19,7 +19,7 @@ export interface PostLocalReviewInput {
   pr?: PullRequestInfo;
   changedPaths: readonly string[];
   /** Tool outcomes from the local review; a crashed tool must fail the check. */
-  diagnostics?: ReviewDiagnostics;
+  diagnostics: ReviewDiagnostics;
   log?: Logger;
 }
 
@@ -76,13 +76,7 @@ export async function postLocalReview(input: PostLocalReviewInput): Promise<Acti
   });
   const decision = decideConclusion({
     report: input.report,
-    diagnostics: input.diagnostics ?? {
-      outcomes: [],
-      attempted: [],
-      allAttemptedFailed: false,
-      suggestionsDropped: 0,
-      changedPaths: input.changedPaths ?? [],
-    },
+    diagnostics: input.diagnostics,
     inlineAttempted: published.inlineAttempted,
     inlineFailures: published.inlineFailures.length,
   });

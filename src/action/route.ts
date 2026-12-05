@@ -103,7 +103,8 @@ export function routeEvent(eventName: string, payload: unknown, options: RouteOp
     }
     if (command === "describe") return { kind: "describe", owner, repo, number };
     if (command === "ask") {
-      const question = rest.slice(rest.indexOf(" ") + 1).trim();
+      // Keep the whole remainder: the question itself may contain spaces.
+      const question = rest.slice(command.length).trim();
       if (question === "") return { kind: "skip", reason: "@shadow ask needs a question" };
       return { kind: "ask", owner, repo, number, question };
     }

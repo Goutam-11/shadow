@@ -87,6 +87,7 @@ export async function runPr(args: readonly string[], options: CliOptions): Promi
       remote: ctx.remote,
       pr,
       changedPaths: result.diagnostics.changedPaths,
+      diagnostics: result.diagnostics,
       log: (line) => console.error(line),
     });
     if (posted.code !== 0) return { code: posted.code, out: `${result.out}\n${posted.out}` };
