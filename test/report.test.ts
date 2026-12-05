@@ -3,6 +3,7 @@ import {
   countSeverities,
   effortFor,
   findingId,
+  renderWalkthrough,
   serialiseReport,
   verdictFor,
   type Finding,
@@ -49,6 +50,7 @@ const report: ReviewReport = {
     files: [{ path: "src/bake.py", purpose: "Python source", risk: "low" }],
     diagram: "flowchart LR\n  A[\"1 file\"] --> B[\"1 finding\"]",
     risks: [],
+    assessment: ["Change: adds a config", "Security: none", "Tests: covered"],
   },
   findings: [finding],
 };
@@ -114,6 +116,45 @@ describe("serialisers", () => {
     expect(markdown).toContain("src/bake.py:7");
     expect(markdown).toContain("ruff/F401");
     expect(markdown).toContain("bun.lockb (lockfile)");
+    expect(markdown).toContain("**Assessment**");
+    expect(markdown).toContain("- **Security:** none");
     expect(markdown.match(/```mermaid/g)?.length).toBe(1);
+  });
+});
+
+describe("walkthrough rendering", () => {
+  test("why-table cells escape pipes, code spans and HTML, and clip long bodies", () => {
+    const body = renderWalkthrough(report, {
+      marker: "<!-- shadow:review v1 sha=abc -->",
+      extraFindings: [
+        {
+          ...finding,
+          severity: "major",
+          body: `a | b \`c\` <details> ${"x".repeat(220)}`,
+        },
+      ],
+    });
+
+    expect(body).toContain("a \\| b &#96;c&#96; &lt;details&gt;");
+    expect(body).toContain("…");
+    expect(body).not.toContain("<details> ");
+  });
+
+  test("assessment is visible and extra findings explain why they matter", () => {
+    const body = renderWalkthrough(report, {
+      marker: "<!-- shadow:review v1 sha=abc -->",
+      extraFindings: [
+        {
+          ...finding,
+          severity: "major",
+          body: "It breaks install ordering. Move the write above bake().",
+        },
+      ],
+    });
+
+    expect(body).toContain("**Assessment**");
+    expect(body).toContain("- **Security:** none");
+    expect(body).toContain("Why it matters");
+    expect(body).toContain("It breaks install ordering.");
   });
 });

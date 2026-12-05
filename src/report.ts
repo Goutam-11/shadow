@@ -52,7 +52,7 @@ export interface ReviewReport {
   };
   summary: {
     verdict: Verdict;
-    /** <= 120 chars, the single thing to fix first. */
+    /** <= 500 chars: the verdict and the main reason. */
     oneLine: string;
     effort: 1 | 2 | 3 | 4 | 5;
     counts: Record<Severity, number>;
@@ -61,7 +61,10 @@ export interface ReviewReport {
     files: Array<{ path: string; purpose: string; risk: "low" | "medium" | "high" }>;
     /** One mermaid block, no fences inside. */
     diagram: string;
+    /** Tool notes and pipeline warnings; the model's assessment is separate. */
     risks: string[];
+    /** Model's visible assessment: Change/Security/Correctness/Tests/Not verified. */
+    assessment?: string[];
   };
   findings: Finding[];
   error?: { stage: "model" | "tools" | "github"; message: string; tried: number };
@@ -206,6 +209,7 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
   ];
 
   if (extras.delta !== undefined) lines.push(deltaLine(extras.delta), "");
+  lines.push(...assessmentLines(report.walkthrough.assessment));
 
   if (report.walkthrough.files.length > 0) {
     lines.push(
@@ -235,7 +239,7 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
       );
     }
     if (report.walkthrough.risks.length > 0) {
-      lines.push("**Notes**", "", ...report.walkthrough.risks.map((risk) => `- ${risk}`), "");
+      lines.push("**Checks**", "", ...report.walkthrough.risks.map((risk) => `- ${risk}`), "");
     }
     lines.push("</details>", "");
   } else {
@@ -251,9 +255,11 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
     lines.push(
       `<details><summary>${extras.extraFindings.length} more finding${extras.extraFindings.length === 1 ? "" : "s"} (not posted inline)</summary>`,
       "",
+      "| Severity | Location | Finding | Why it matters |",
+      "| --- | --- | --- | --- |",
       ...extras.extraFindings.map(
         (finding) =>
-          `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}`,
+          `| ${finding.severity} | \`${finding.path}:${finding.line}\` | ${escapeCell(finding.title)} | ${escapeCell(clip(finding.body.replace(/\s+/g, " ").trim(), 180))} |`,
       ),
       "",
       "</details>",
@@ -407,8 +413,29 @@ function formatTokens(value: number): string {
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
 }
 
+function assessmentLines(assessment: readonly string[] | undefined): string[] {
+  if (assessment === undefined || assessment.length === 0) return [];
+  const lines = ["**Assessment**", ""];
+  for (const note of assessment) {
+    const match = /^([A-Za-z][A-Za-z /-]{0,24}):\s*(.*)$/.exec(note);
+    lines.push(match === null ? `- ${note}` : `- **${match[1]}:** ${match[2]}`);
+  }
+  lines.push("");
+  return lines;
+}
+
+function clip(value: string, max: number): string {
+  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+}
+
 function escapeCell(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/`/g, "&#96;")
+    .replace(/\|/g, "\\|")
+    .replace(/\n/g, " ");
 }
 
 function toMarkdown(report: ReviewReport): string {
@@ -426,6 +453,7 @@ function toMarkdown(report: ReviewReport): string {
       `${report.diff.filesSkipped.length} skipped` +
       (report.model === null ? " · deterministic tools only" : ` · \`${report.model.id}\``),
     "",
+    ...assessmentLines(report.walkthrough.assessment),
   ];
 
   if (report.walkthrough.files.length > 0) {
@@ -470,7 +498,7 @@ function toMarkdown(report: ReviewReport): string {
   }
 
   if (report.walkthrough.risks.length > 0) {
-    lines.push("**Notes**", "");
+    lines.push("**Checks**", "");
     for (const risk of report.walkthrough.risks) lines.push(`- ${risk}`);
     lines.push("");
   }

@@ -99,6 +99,19 @@ function modelBody(findings: unknown[]): unknown {
   return body;
 }
 
+function modelBodyWithWalkthrough(walkthrough: Record<string, unknown>): unknown {
+  const body = JSON.parse(JSON.stringify(recorded)) as {
+    choices: Array<{ message: { content: string } }>;
+  };
+  const content = JSON.parse(body.choices[0]?.message.content ?? "{}") as Record<string, unknown>;
+  content.walkthrough = { ...(content.walkthrough as Record<string, unknown>), ...walkthrough };
+  body.choices[0] = {
+    ...(body.choices[0] ?? {}),
+    message: { content: JSON.stringify(content) },
+  };
+  return body;
+}
+
 function modelFinding(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     rule: "logic/ordering",
@@ -326,6 +339,59 @@ describe("phase 3 — first review (F1)", () => {
     expect(fake.checkRuns[0]?.status).toBe("completed");
     expect(fake.checkRuns[0]?.conclusion).toBe("failure");
     expect(fake.annotationCounts().reduce((sum, count) => sum + count, 0)).toBe(1);
+  });
+
+  test("the PR title and body reach the prompt as fenced intent", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = {
+      ...prFor(repo),
+      title: "feat: reorder install",
+      body: "This PR bakes before writing the manifest.",
+    };
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const captured: string[] = [];
+    const model = createOpenCodeClient({
+      apiKey: "test-key",
+      model: "deepseek-v4.1-flash",
+      fetchImpl: async (_url, init) => {
+        captured.push(String(init?.body ?? ""));
+        return new Response(JSON.stringify(recorded), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+
+    await runFixture({ repo, pr, fake, model });
+
+    const body = captured[0] ?? "";
+    expect(body).toContain("<pr_intent>");
+    expect(body).toContain("Title: feat: reorder install");
+    expect(body).toContain("This PR bakes before writing the manifest.");
+    const start = body.indexOf("<pr_intent>");
+    const end = body.indexOf("</pr_intent>");
+    expect(body.indexOf("bakes before writing")).toBeGreaterThan(start);
+    expect(body.indexOf("bakes before writing")).toBeLessThan(end);
+  });
+
+  test("the walkthrough shows the model's assessment", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const model = recordedClient(
+      modelBodyWithWalkthrough({
+        assessment: ["Change: adds a note", "Security: none", "Tests: not run"],
+      }),
+    );
+
+    await runFixture({ repo, pr, fake, model });
+
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("**Assessment**");
+    expect(walkthrough).toContain("- **Security:** none");
+    expect(walkthrough).toContain("- **Tests:** not run");
   });
 
   test("a draft PR is skipped before any write", async () => {
@@ -912,6 +978,25 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     expect(fake.replies[0]?.body).toContain(`Fixed in \`${fixSha.slice(0, 7)}\``);
     // unmodified file => not re-checked => no false "fixed" claim
     expect(fake.replies.some((reply) => reply.commentId === 502)).toBe(false);
+  });
+
+  test("the latest marker comment is updated when stale markers exist", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const stale = `<!-- shadow:review v1 sha=${"a".repeat(40)} -->\nold`;
+    const fake = new FakeGitHub({
+      pr,
+      files: changedFiles(),
+      issueComments: [issueComment(50, stale), issueComment(51, `<!-- shadow:review v1 sha=${"b".repeat(40)} -->\nnew`)],
+    });
+
+    await runFixture({ repo, pr, fake, model: recordedClient(modelBody([])) });
+
+    expect(fake.issueComments).toHaveLength(2);
+    expect(fake.issueComments[0]?.body).toBe(stale);
+    expect(fake.issueComments[1]?.body).toContain("## shadow review");
+    expect(fake.issueComments[1]?.body).toContain(`sha=${repo.headSha}`);
   });
 
   test("a force-push reviews the full diff and says so without claiming fixed", async () => {

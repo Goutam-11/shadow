@@ -43,6 +43,10 @@ export interface ReviewLocalOptions {
   toolPaths?: ToolPaths;
   /** Present when the run is a GitHub PR review; the local CLI leaves it unset. */
   target?: ReviewTarget;
+  /** PR title/body for intent checks; untrusted context. */
+  prIntent?: { title: string; body: string };
+  /** The walkthrough posted before this delta; untrusted, used to reconcile. */
+  priorWalkthrough?: string;
   priorFindings?: readonly PriorFindingSummary[];
 }
 
@@ -77,10 +81,13 @@ export interface ParsedModelReview {
     files: ReviewReport["walkthrough"]["files"];
     diagram: string;
     risks: string[];
+    assessment: string[];
   };
   findings: Finding[];
   dropped: number;
   suggestionsDropped: number;
+  /** The model omitted walkthrough; the pipeline generates files and diagram. */
+  walkthroughMissing: boolean;
 }
 
 interface ParsedFinding {
@@ -159,6 +166,10 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     instructions: options.config.review.instructions,
     maxFindings: findingCap,
     ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
+    ...(options.prIntent === undefined ? {} : { prIntent: options.prIntent }),
+    ...(options.priorWalkthrough === undefined
+      ? {}
+      : { priorWalkthrough: options.priorWalkthrough }),
   });
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
@@ -167,6 +178,9 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   const findings = dedupe(sortFindings([...toolFindings, ...modelFindings]));
 
   const risks = [...parsed.walkthrough.risks, ...tools.notes];
+  if (parsed.walkthroughMissing) {
+    risks.push("the model omitted the walkthrough; files and diagram were generated from the diff");
+  }
   if (parsed.dropped > 0) {
     risks.push(
       `${parsed.dropped} model finding(s) dropped: invalid fields or outside the changed hunks.`,
@@ -208,6 +222,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         ? parsed.walkthrough.diagram
         : diagramFor(diff.files, findings, diff.skipped.length),
     risks,
+    assessment: parsed.walkthrough.assessment,
     ...(options.target === undefined ? {} : { pr: options.target }),
   });
 
@@ -235,14 +250,19 @@ export function parseModelReview(
     throw new ModelOutputError("model output summary.oneLine must be a string");
   }
 
-  const walkthrough = root.walkthrough;
-  if (!isRecord(walkthrough)) {
-    throw new ModelOutputError("model output walkthrough must be an object");
-  }
+  const walkthroughMissing = !isRecord(root.walkthrough);
+  const walkthrough = isRecord(root.walkthrough) ? root.walkthrough : {};
   const walkthroughFiles = parseWalkthroughFiles(walkthrough.files, files);
   const diagram = typeof walkthrough.diagram === "string" ? sanitiseDiagram(walkthrough.diagram) : undefined;
   const risks = Array.isArray(walkthrough.risks)
     ? walkthrough.risks.filter((risk): risk is string => typeof risk === "string")
+    : [];
+  const assessment = Array.isArray(walkthrough.assessment)
+    ? walkthrough.assessment
+        .filter((note): note is string => typeof note === "string")
+        .map((note) => truncate(note.trim(), 400))
+        .filter((note) => note !== "")
+        .slice(0, 8)
     : [];
 
   if (!Array.isArray(root.findings)) {
@@ -275,10 +295,12 @@ export function parseModelReview(
       files: walkthroughFiles,
       diagram: diagram ?? "",
       risks,
+      assessment,
     },
     findings,
     dropped,
     suggestionsDropped,
+    walkthroughMissing,
   };
 }
 
@@ -476,6 +498,7 @@ function buildReport(input: {
   walkthroughFiles: ReviewReport["walkthrough"]["files"];
   diagram: string;
   risks: readonly string[];
+  assessment?: readonly string[];
 }): ReviewReport {
   const counts = countSeverities(input.findings);
   const effort = effortFor({
@@ -516,7 +539,7 @@ function buildReport(input: {
     },
     summary: {
       verdict: verdictFor(counts),
-      oneLine: truncate(input.oneLine, 120),
+      oneLine: truncate(input.oneLine, 500),
       effort,
       counts,
     },
@@ -524,6 +547,7 @@ function buildReport(input: {
       files: [...input.walkthroughFiles],
       diagram: input.diagram,
       risks: [...input.risks],
+      assessment: [...(input.assessment ?? [])],
     },
     findings: [...input.findings],
   };
