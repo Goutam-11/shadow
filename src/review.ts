@@ -89,6 +89,8 @@ interface ParsedFinding {
 const SECURITY_PATH = /(^|\/)(auth|security|crypto|secrets?)(\/|\.|$)/i;
 const MIGRATION_PATH = /(^|\/)migrations?\//i;
 const MAX_SUGGESTION_LINES = 12;
+/** The model may report more than the inline noise cap; the rest go in the walkthrough. */
+const MODEL_FINDING_CAP = 20;
 
 export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLocalResult> {
   const format = options.format ?? "md";
@@ -142,6 +144,9 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     return { code: 0, out: serialiseReport(report, format), report, diagnostics };
   }
 
+  // `maxInlineComments` caps inline posting, not what the model may report: the
+  // remainder belongs in the walkthrough (PLAN §6 noise cap).
+  const findingCap = Math.max(MODEL_FINDING_CAP, options.config.budget.maxInlineComments);
   const prompt = buildUserPrompt({
     files: diff.files,
     skipped: diff.skipped,
@@ -149,16 +154,12 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     toolFindings,
     toolNotes: tools.notes,
     instructions: options.config.review.instructions,
-    maxFindings: options.config.budget.maxInlineComments,
+    maxFindings: findingCap,
     ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
   });
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
-  const parsed = parseModelReview(
-    response.content,
-    diff.files,
-    options.config.budget.maxInlineComments,
-  );
+  const parsed = parseModelReview(response.content, diff.files, findingCap);
   const modelFindings = filterFindings(parsed.findings, options.config, suppressed);
   const findings = dedupe(sortFindings([...toolFindings, ...modelFindings]));
 

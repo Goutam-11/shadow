@@ -476,6 +476,39 @@ describe("phase 3 — inline chunking and 422 recovery (issue #5)", () => {
     expect(failureNotice?.body).toContain("partial posting");
   });
 
+  test("maxInlineComments=0 posts every finding in the walkthrough and no inline review", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const config = fixtureConfig(repo.root);
+    config.budget.maxInlineComments = 0;
+    const major = modelFinding({
+      rule: "logic/second",
+      severity: "major",
+      line: 28,
+      startLine: 28,
+      title: "Second finding",
+      suggestion: undefined,
+    });
+
+    const result = await runFixture({
+      repo,
+      pr,
+      fake,
+      config,
+      model: recordedClient(modelBody([major])),
+    });
+
+    expect(result.code).toBe(0);
+    expect(fake.reviewCalls).toHaveLength(0);
+    expect(fake.reviewComments).toHaveLength(0);
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("more finding");
+    expect(walkthrough).toContain("Second finding");
+    expect(fake.checkRuns[0]?.conclusion).toBe("success");
+  });
+
   test("decideConclusion fails the check when every attempted inline comment failed", () => {
     const decision = decideConclusion({
       report: reportWith([]),

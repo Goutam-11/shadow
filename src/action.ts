@@ -41,6 +41,10 @@ import {
  * *what* to write, never *how* to call the API.
  */
 
+/** PLAN M5/§6: config-capped at 20, and never more than 30 per request. */
+export const MAX_INLINE_COMMENTS = 20;
+const MAX_COMMENTS_PER_REQUEST = 30;
+
 export type RoutedEvent =
   | {
       kind: "review";
@@ -226,7 +230,7 @@ async function runReview(
     if (localHead !== headSha) {
       throw new ActionError(
         "github",
-        `checkout HEAD ${localHead} is not the PR head ${headSha}; check out the PR head with full history`,
+        `checkout HEAD ${localHead} is not the PR head ${headSha}; check out the PR head with fetch-depth: 0 so the marker SHA is reachable`,
       );
     }
 
@@ -445,7 +449,10 @@ interface PublishOutcome {
 }
 
 export async function publishReview(input: PublishInput): Promise<PublishOutcome> {
-  const inlineCap = Math.max(0, Math.min(input.config.budget.maxInlineComments, 20));
+  const inlineCap = Math.max(
+    0,
+    Math.min(input.config.budget.maxInlineComments, MAX_INLINE_COMMENTS),
+  );
   const inlineFindings = input.report.findings.slice(0, inlineCap);
   const extraFindings = input.report.findings.slice(inlineCap);
 
@@ -458,7 +465,7 @@ export async function publishReview(input: PublishInput): Promise<PublishOutcome
   const failures: Finding[] = [];
   let posted = 0;
 
-  const chunkSize = inlineCap === 0 ? 0 : Math.min(30, inlineCap);
+  const chunkSize = Math.min(MAX_COMMENTS_PER_REQUEST, inlineCap);
   for (let index = 0; index < pending.length; index += chunkSize) {
     const chunk = pending.slice(index, index + chunkSize);
     try {
@@ -467,6 +474,8 @@ export async function publishReview(input: PublishInput): Promise<PublishOutcome
         body: "",
         comments: chunk.map(toReviewComment),
       });
+      // A 2xx review is atomic: every comment in the batch was created. Only
+      // a failed batch needs the re-read/per-comment fallback below.
       for (const finding of chunk) postedIds.add(finding.id);
       posted += chunk.length;
     } catch (error) {
