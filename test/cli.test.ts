@@ -50,12 +50,18 @@ describe("shadow cli", () => {
     expect(result.out).toContain("unknown command: frobnicate");
   });
 
-  test("planned commands exit 2 pointing at the plan", async () => {
-    for (const command of ["describe", "pr", "fix", "skills"]) {
-      const result = await run([command]);
-      expect(result.code).toBe(2);
-      expect(result.out).toContain("docs/PLAN.md §9");
-    }
+  test("fix is still the only planned command", async () => {
+    const result = await run(["fix"]);
+    expect(result.code).toBe(2);
+    expect(result.out).toContain("docs/PLAN.md §9");
+  });
+
+  test("describe and pr reject missing arguments without a model call", async () => {
+    expect((await run(["describe", "--bad-flag"])).code).toBe(2);
+    expect((await run(["pr"])).code).toBe(2);
+    expect((await run(["pr", "11", "unknown"])).code).toBe(2);
+    expect((await run(["pr", "11", "ask", "--format", "json", "why?"])).code).toBe(2);
+    expect((await run(["pr", "11", "ask"])).code).toBe(2);
   });
 
   test("review --help exits 0 and lists every review flag", async () => {

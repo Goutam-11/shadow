@@ -82,13 +82,20 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     return undefined;
   };
 
-  const accept = (finding: Finding): void => {
+  /**
+   * A tool finding only exists when it anchors inside the reviewed diff. The
+   * outcome count must use accepted findings, not raw tool matches: otherwise
+   * the prompt says "1 finding" for a match the report cannot show, and the
+   * model invents an anchor for it.
+   */
+  const accept = (finding: Finding): boolean => {
     const file = files.find((candidate) => candidate.path === finding.path);
-    if (file === undefined) return;
+    if (file === undefined) return false;
     if (!file.ranges.some((range) => finding.line >= range.start && finding.line <= range.end)) {
-      return;
+      return false;
     }
     findings.push(finding);
+    return true;
   };
 
   const record = (outcome: ToolOutcome): void => {
@@ -149,8 +156,9 @@ export function runTools(options: RunToolsOptions): ToolsResult {
       const severity: Severity = match[4] === "error" ? "major" : "minor";
       const rule = `tsc/${match[5] ?? "TS0000"}`;
       const title = cleanTitle(match[6] ?? "TypeScript diagnostic");
-      accept(makeFinding(rule, severity, "bug", path, lineNumber, title, title, `tsc ${match[5] ?? ""}`));
-      count += 1;
+      if (accept(makeFinding(rule, severity, "bug", path, lineNumber, title, title, `tsc ${match[5] ?? ""}`))) {
+        count += 1;
+      }
     }
     record({
       name: "tsc",
@@ -192,7 +200,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
         const ruleId = typeof message.ruleId === "string" ? message.ruleId : "unknown";
         const severity: Severity = message.severity === 2 ? "major" : "minor";
         const title = cleanTitle(message.message);
-        accept(
+        if (
+          accept(
           makeFinding(
             `eslint/${ruleId}`,
             severity,
@@ -203,8 +212,10 @@ export function runTools(options: RunToolsOptions): ToolsResult {
             message.message,
             `eslint ${ruleId}`,
           ),
-        );
-        count += 1;
+        )
+        ) {
+          count += 1;
+        }
       }
     }
     record({
@@ -267,7 +278,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
       const severity: Severity =
         diagnostic.severity === "error" ? "major" : diagnostic.severity === "warning" ? "minor" : "nit";
       const title = cleanTitle(description);
-      accept(
+      if (
+        accept(
         makeFinding(
           `biome/${category}`,
           severity,
@@ -278,8 +290,10 @@ export function runTools(options: RunToolsOptions): ToolsResult {
           description,
           `biome ${category}`,
         ),
-      );
-      count += 1;
+      )
+      ) {
+        count += 1;
+      }
     }
     record({ name: "biome", status: "ok", detail: `${count} finding(s)`, findings: count });
   }
@@ -319,7 +333,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
         typeof diagnostic.message === "string" ? diagnostic.message : "ruff diagnostic";
       const severity = ruffSeverity(code);
       const title = cleanTitle(message);
-      accept(
+      if (
+        accept(
         makeFinding(
           `ruff/${code}`,
           severity,
@@ -330,8 +345,10 @@ export function runTools(options: RunToolsOptions): ToolsResult {
           message,
           `ruff ${code}`,
         ),
-      );
-      count += 1;
+      )
+      ) {
+        count += 1;
+      }
     }
     record({ name: "ruff", status: "ok", detail: `${count} finding(s)`, findings: count });
   }
@@ -367,10 +384,13 @@ export function runTools(options: RunToolsOptions): ToolsResult {
       const message = codeMatch === null ? raw : raw.slice(0, codeMatch.index).trimEnd();
       const severity: Severity = match[4] === "error" ? "major" : "minor";
       const title = cleanTitle(message);
-      accept(
+      if (
+        accept(
         makeFinding(rule, severity, "bug", path, lineNumber, title, message, `mypy ${codeMatch?.[1] ?? ""}`),
-      );
-      count += 1;
+      )
+      ) {
+        count += 1;
+      }
     }
     record({ name: "mypy", status: "ok", detail: `${count} finding(s)`, findings: count });
   }
@@ -419,7 +439,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
         extra.severity === "ERROR" ? "major" : extra.severity === "WARNING" ? "minor" : "nit";
       const category: Category =
         checkId.includes("security") || checkId.includes("secret") ? "security" : "maintainability";
-      accept(
+      if (
+        accept(
         makeFinding(
           `semgrep/${checkId}`,
           severity,
@@ -430,8 +451,10 @@ export function runTools(options: RunToolsOptions): ToolsResult {
           message,
           `semgrep ${checkId}`,
         ),
-      );
-      count += 1;
+      )
+      ) {
+        count += 1;
+      }
     }
     record({ name: "semgrep", status: "ok", detail: `${count} finding(s)`, findings: count });
   }
@@ -478,7 +501,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
       if (lineNumber < 1) continue;
       const ruleId = typeof leak.RuleID === "string" ? leak.RuleID : "unknown";
       const description = typeof leak.Description === "string" ? leak.Description : ruleId;
-      accept(
+      if (
+        accept(
         makeFinding(
           `gitleaks/${ruleId}`,
           "blocker",
@@ -489,8 +513,10 @@ export function runTools(options: RunToolsOptions): ToolsResult {
           `gitleaks matched ${ruleId}. The secret value is redacted; rotate it before merging.`,
           `gitleaks ${ruleId}`,
         ),
-      );
-      count += 1;
+      )
+      ) {
+        count += 1;
+      }
     }
     record({ name: "gitleaks", status: "ok", detail: `${count} finding(s)`, findings: count });
   }

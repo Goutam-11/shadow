@@ -157,6 +157,7 @@ export interface GitHubClient {
   createIssueComment(owner: string, repo: string, number: number, body: string): Promise<IssueComment>;
   updateIssueComment(owner: string, repo: string, commentId: number, body: string): Promise<IssueComment>;
   deleteIssueComment(owner: string, repo: string, commentId: number): Promise<void>;
+  updatePullRequestBody(owner: string, repo: string, number: number, body: string): Promise<void>;
   listReviewComments(owner: string, repo: string, number: number): Promise<ReviewComment[]>;
   createReview(owner: string, repo: string, number: number, input: CreateReviewInput): Promise<{ id: number }>;
   createReviewComment(
@@ -302,6 +303,10 @@ export function createGitHubClient(options: CreateGitHubClientOptions): GitHubCl
 
     async deleteIssueComment(owner, repo, commentId) {
       await request("DELETE", `/repos/${enc(owner)}/${enc(repo)}/issues/comments/${commentId}`);
+    },
+
+    async updatePullRequestBody(owner, repo, number, body) {
+      await request("PATCH", `/repos/${enc(owner)}/${enc(repo)}/pulls/${number}`, { body });
     },
 
     async listReviewComments(owner, repo, number) {

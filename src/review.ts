@@ -227,7 +227,7 @@ export function parseModelReview(
   files: readonly DiffFile[],
   maxFindings: number,
 ): ParsedModelReview {
-  const root = extractJson(content);
+  const root = extractModelJson(content);
   if (!isRecord(root)) throw new ModelOutputError("model output must be a JSON object");
 
   const summary = root.summary;
@@ -755,7 +755,7 @@ function quoteMermaidLabel(label: string): string {
   return `"${trimmed.replace(/"/g, "'")}"`;
 }
 
-function extractJson(content: string): unknown {
+export function extractModelJson(content: string): unknown {
   const trimmed = content.trim();
   try {
     return JSON.parse(trimmed);

@@ -22,6 +22,9 @@ bun src/cli.ts --version    # 0.1.0 — the fresh-checkout check
 bun src/cli.ts config check # resolved config + the source of each value
 OPENCODE_API_KEY=... bun src/cli.ts review  # live local diff -> model report
 GH_TOKEN=... bun src/cli.ts review --post  # write the report to the branch's PR
+bun src/cli.ts describe --format json      # PR body sections, never invented validation
+bun src/cli.ts pr <n> review|describe|ask  # PR commands (checkout the PR head first)
+bun src/cli.ts skills install [--target dsh|opencode]
 SHADOW_LIVE=1 OPENCODE_API_KEY=... bun test test/live.test.ts  # opt-in live check
 gh pr checks <n> --watch    # the shadow check run gates the PR
 ```
@@ -40,7 +43,7 @@ every real CLI and skips only when its binary is absent.
 | 1 — Diff + tools | **done**: `src/git.ts` diff/classify/caps, `src/tools.ts` runners + ruff findings, `src/report.ts` md/json, `test/fixtures/seeded-bug` |
 | 2 — Model + walkthrough | **done**: prompt/model/validation/md walkthrough; recorded and live `deepseek-v4.1-flash` runs pass |
 | 3 — GitHub posting | **done**: `src/github.ts` REST writer, `src/action.ts` routing/posting, `review.yml`, check run + status fallback, marker dedupe, delta re-review, suggestion anchors; live on #11 and throwaway #12 |
-| 4 — Skills + describe | not started |
+| 4 — Skills + describe | **done**: three embedded `SKILL.md` sources, `shadow skills install`, `describe`, `pr review|describe|ask`; live `describe` run and DSH install |
 | 5 — Hardening | not started |
 
 A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be committed. CI uses the recorded response and does not need the key.
@@ -79,7 +82,9 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 | `src/model.ts` | Go client, retry, request accounting | 2 (done, no request guard yet) |
 | `src/github.ts` | reviews, comments, check runs | 3 (done) |
 | `src/action.ts` | event routing + posting orchestration for CI | 3 (done) |
-| `src/skills/` | three `SKILL.md` sources | 4 |
+| `src/describe.ts` | `describe`/`ask` pipeline, untrusted output validation | 4 (done) |
+| `src/skills.ts` | embedded skill sources + `skills install` | 4 (done) |
+| `src/skills/` | three `SKILL.md` sources | 4 (done) |
 | `test/fixtures/` | `seeded-bug` and `clean` fixture repos | 1 |
 
 ## Traps worth knowing before you touch code
@@ -91,6 +96,9 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 - `deepseek-v4.1-flash` is a reasoning model: `completion_tokens` includes `reasoning_tokens`, so an 8k cap can be spent entirely on reasoning and return empty `content`. The client sends `reasoning_effort: "none"` (and drops it on a 400) so the 8k budget is the JSON. Without it a 1,500-line diff times out or returns nothing.
 - The marker SHA is the only state. A delta review sees only the new commit, so `github.ts` must only reply `fixed in <sha>` for prior findings whose path is in that delta (`changedPaths`); an unknown diff passes `[]` and claims nothing.
 - Mermaid flowchart labels are not JavaScript: `A[add(left, right)]` is a parse error. `sanitiseMermaidLabels` walks bracket/brace/round/edge labels with a balanced scanner (array subscripts and quoted pipes included), skipping front matter and comments; sequence diagrams are left alone.
+- `shadow describe` never takes validation results from the model: `renderDescribeBody` always emits the `| _to fill_ |` row. The describe output is untrusted JSON like a review.
+- The three `SKILL.md` files are embedded with Bun text imports, so `skills install` works from the compiled binary; there is no prompt text in a skill (D17), only the CLI contract.
+- `@shadow describe` patches the PR body only when it already contains `<!-- shadow:describe -->`; `@shadow ask` strips `@`-mentions from the answer before posting.
 - The `review.yml` guard job blocks fork PRs before checkout. Same-repo PR code is trusted (D6, one owner); do not add a machine account or a second token to "fix" that.
 - GitHub Free includes $12/month of Actions compute on private repos; public repos are free. A review must fit in a few minutes.
 - `bunx shadow` is a consumer-installed check, not a fresh-checkout check: `bunx` looks in the current project's `node_modules/.bin` or the registry. In this checkout use `bun src/cli.ts --version`; the installed binary is `shadow --version`.
