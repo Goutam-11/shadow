@@ -221,6 +221,8 @@ async function runDescribeCommand(
       baseRef: `origin/${pr.baseRef}`,
     });
     if (result.changedPaths.length === 0) {
+      // The action exits 0: the command succeeded as a no-op. The CLI exits 2
+      // because the requested write did not happen; both leave the body alone.
       await input.client.createIssueComment(
         owner,
         repo,

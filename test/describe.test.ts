@@ -296,6 +296,31 @@ describe("action describe and pr", () => {
     expect(fake.checkRunCreates).toBe(0);
   });
 
+  test("@shadow describe on an empty diff leaves the body alone", async () => {
+    const root = makeRepo();
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+    const head = commitAll(root, "base");
+    git(root, ["update-ref", "refs/remotes/origin/main", head]);
+    const fake = new FakeGitHub({
+      pr: prFor({ headSha: head, baseSha: head, branch: "main" }, "<!-- shadow:describe -->\nold"),
+    });
+
+    const result = await runAction({
+      cwd: root,
+      eventName: "issue_comment",
+      payload: commentPayload("@shadow describe"),
+      config: configWithToolsOff(root),
+      client: fake,
+      modelClient: recordedModel("describe.json"),
+      log: () => {},
+    });
+
+    expect(result.code).toBe(0);
+    expect(fake.pullRequestBodyUpdates).toBe(0);
+    expect(fake.issueComments[0]?.body).toContain("Nothing reviewable");
+  });
+
   test("@shadow describe refuses a hand-written body before calling the model", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);
