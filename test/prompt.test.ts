@@ -52,6 +52,7 @@ describe("prompt", () => {
     expect(SYSTEM_PROMPT).toContain("assessment");
     expect(SYSTEM_PROMPT).toContain("Not verified:");
     expect(SYSTEM_PROMPT).toContain("<pr_intent>");
+    expect(SYSTEM_PROMPT).toContain("<prior_walkthrough>");
   });
 
   test("prior findings are fenced and bounded", () => {
@@ -128,6 +129,26 @@ describe("prompt", () => {
     expect(injected).toBeGreaterThan(start);
     expect(injected).toBeLessThan(end);
     expect(SYSTEM_PROMPT).toContain("<pr_intent>");
+  });
+
+  test("the prior walkthrough is fenced for delta reconciliation", () => {
+    const prompt = buildUserPrompt({
+      files: [file],
+      skipped: [],
+      truncated: [],
+      toolFindings: [],
+      toolNotes: [],
+      instructions: "",
+      maxFindings: 20,
+      priorWalkthrough: "**Assessment**\n- Security: prior note",
+    });
+
+    expect(prompt).toContain("<prior_walkthrough>");
+    expect(prompt).toContain("Security: prior note");
+    const start = prompt.indexOf("<prior_walkthrough>");
+    const end = prompt.indexOf("</prior_walkthrough>");
+    expect(prompt.indexOf("Security: prior note")).toBeGreaterThan(start);
+    expect(prompt.indexOf("Security: prior note")).toBeLessThan(end);
   });
 
   test("injected instructions stay inside the untrusted diff block", () => {

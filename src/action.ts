@@ -329,6 +329,9 @@ async function runReview(
     const issueComments = await client.listIssueComments(owner, repo, number);
     const reviewComments = await client.listReviewComments(owner, repo, number);
     const prior = parsePriorFindings(reviewComments);
+    const priorWalkthrough = issueComments.find(
+      (comment) => parseReviewMarker(comment.body) !== undefined,
+    )?.body;
 
     const { baseRef, delta } = selectBase({
       cwd: input.cwd,
@@ -352,6 +355,7 @@ async function runReview(
       target: { mode: "pr", owner, repo, number },
       priorFindings: prior,
       prIntent: { title: pr.title, body: pr.body },
+      ...(priorWalkthrough === undefined ? {} : { priorWalkthrough }),
     });
 
     if (review.report.target.headSha !== headSha) {

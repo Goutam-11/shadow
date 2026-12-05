@@ -45,6 +45,8 @@ export interface ReviewLocalOptions {
   target?: ReviewTarget;
   /** PR title/body for intent checks; untrusted context. */
   prIntent?: { title: string; body: string };
+  /** The walkthrough posted before this delta; untrusted, used to reconcile. */
+  priorWalkthrough?: string;
   priorFindings?: readonly PriorFindingSummary[];
 }
 
@@ -165,6 +167,9 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     maxFindings: findingCap,
     ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
     ...(options.prIntent === undefined ? {} : { prIntent: options.prIntent }),
+    ...(options.priorWalkthrough === undefined
+      ? {}
+      : { priorWalkthrough: options.priorWalkthrough }),
   });
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
@@ -534,7 +539,7 @@ function buildReport(input: {
     },
     summary: {
       verdict: verdictFor(counts),
-      oneLine: truncate(input.oneLine, 320),
+      oneLine: truncate(input.oneLine, 500),
       effort,
       counts,
     },

@@ -166,7 +166,7 @@ interface ReviewReport {
   };
   summary: {
     verdict: Verdict;
-    oneLine: string;          // ≤ 320 chars: verdict and main reason
+    oneLine: string;          // ≤ 500 chars: verdict and main reason
     effort: 1 | 2 | 3 | 4 | 5;
     counts: Record<Severity, number>;
   };
@@ -300,7 +300,7 @@ budget:
 
 **F2 — delta re-review**
 
-Marker `<!-- shadow:review v1 sha=<headSha> -->` is the store. On the next push, the previous comment yields `lastSha`; the diff is `lastSha..headSha`, and the walkthrough is edited in place with `reviewed N new commits since <short sha>`. Cost stays proportional to the fix, not the PR.
+Marker `<!-- shadow:review v1 sha=<headSha> -->` is the store. On the next push, the previous comment yields `lastSha`; the diff is `lastSha..headSha`, and the walkthrough is edited in place with `reviewed N new commits since <short sha>`. The previous walkthrough is also fed back as untrusted context so the assessment is reconciled with the delta, not replaced by it. Cost stays proportional to the fix, not the PR.
 
 **F3 — comment command (`issue_comment`, `created`)**
 

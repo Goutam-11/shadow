@@ -52,7 +52,7 @@ export interface ReviewReport {
   };
   summary: {
     verdict: Verdict;
-    /** <= 320 chars: the verdict and the main reason. */
+    /** <= 500 chars: the verdict and the main reason. */
     oneLine: string;
     effort: 1 | 2 | 3 | 4 | 5;
     counts: Record<Severity, number>;
