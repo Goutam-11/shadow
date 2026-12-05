@@ -591,9 +591,11 @@ export function sanitiseDiagram(value: string): string | undefined {
   let diagram = value.trim();
   diagram = diagram.replace(/^```(?:mermaid)?\s*/i, "").replace(/```\s*$/i, "").trim();
   if (diagram === "" || diagram.includes("```")) return undefined;
+  const keyword = diagramKeyword(diagram);
   if (
-    !/^(?:flowchart|graph|sequenceDiagram|stateDiagram(?:-v2)?|erDiagram|classDiagram|journey|gantt|pie|mindmap|timeline)\b/.test(
-      diagram,
+    keyword === undefined ||
+    !/^(?:flowchart|graph|sequenceDiagram|stateDiagram(?:-v2)?|erDiagram|classDiagram|journey|gantt|pie|mindmap|timeline)$/.test(
+      keyword,
     )
   ) {
     return undefined;
@@ -603,33 +605,98 @@ export function sanitiseDiagram(value: string): string | undefined {
 
 /**
  * Mermaid flowchart labels are not JavaScript: an unquoted `A[add(left, right)]`
- * is a parse error (`(` starts a round node). Quote every bracket/brace/edge
- * label so punctuation is data. Sequence and other diagram types are left alone.
+ * is a parse error (`(` starts a round node). Walk the labels with a balanced
+ * scanner (array subscripts, quoted pipes, nested brackets) and quote each one.
+ * Sequence and other diagram types are left alone.
  */
 export function sanitiseMermaidLabels(diagram: string): string {
-  const keyword = diagram.trimStart().split(/\s+/)[0]?.toLowerCase() ?? "";
+  const keyword = diagramKeyword(diagram);
   if (keyword !== "flowchart" && keyword !== "graph") return diagram;
 
+  let inFrontMatter = false;
   return diagram
     .split("\n")
     .map((line) => {
       const trimmed = line.trimStart();
-      if (/^(?:%%|style\b|classDef\b|linkStyle\b|click\b|subgraph\b|end\b|direction\b)/.test(trimmed)) {
+      if (trimmed === "---") {
+        inFrontMatter = !inFrontMatter;
         return line;
       }
-      let next = line;
-      next = next.replace(
-        /(\b[A-Za-z_][\w.-]*\s*)\[([^\]]*)\]/g,
-        (_match, prefix: string, label: string) => `${prefix}[${quoteMermaidLabel(label)}]`,
-      );
-      next = next.replace(
-        /(\b[A-Za-z_][\w.-]*\s*)\{([^}]*)\}/g,
-        (_match, prefix: string, label: string) => `${prefix}{${quoteMermaidLabel(label)}}`,
-      );
-      next = next.replace(/\|([^|]*)\|/g, (_match, label: string) => `|${quoteMermaidLabel(label)}|`);
-      return next;
+      if (inFrontMatter || trimmed.startsWith("%%")) return line;
+      if (/^(?:style\b|classDef\b|linkStyle\b|click\b|subgraph\b|end\b|direction\b)/.test(trimmed)) {
+        return line;
+      }
+      return quoteFlowchartLabels(line);
     })
     .join("\n");
+}
+
+function quoteFlowchartLabels(line: string): string {
+  let out = "";
+  let index = 0;
+  while (index < line.length) {
+    const char = line[index] ?? "";
+    if (char === '"') {
+      const close = line.indexOf('"', index + 1);
+      if (close < 0) {
+        out += line.slice(index);
+        break;
+      }
+      out += line.slice(index, close + 1);
+      index = close + 1;
+      continue;
+    }
+
+    if (char === "|") {
+      const close = line.indexOf("|", index + 1);
+      if (close >= 0) {
+        out += `|${quoteMermaidLabel(line.slice(index + 1, close))}|`;
+        index = close + 1;
+        continue;
+      }
+    }
+
+    if (char === "[" || char === "{" || char === "(") {
+      const closer = char === "[" ? "]" : char === "{" ? "}" : ")";
+      let depth = 0;
+      let cursor = index;
+      let inQuote = false;
+      for (; cursor < line.length; cursor += 1) {
+        const current = line[cursor] ?? "";
+        if (current === '"') inQuote = !inQuote;
+        if (inQuote) continue;
+        if (current === char) depth += 1;
+        else if (current === closer) {
+          depth -= 1;
+          if (depth === 0) break;
+        }
+      }
+      if (cursor < line.length) {
+        out += `${char}${quoteMermaidLabel(line.slice(index + 1, cursor))}${closer}`;
+        index = cursor + 1;
+        continue;
+      }
+    }
+
+    out += char;
+    index += 1;
+  }
+  return out;
+}
+
+function diagramKeyword(diagram: string): string | undefined {
+  let inFrontMatter = false;
+  for (const raw of diagram.split("\n")) {
+    const line = raw.trim();
+    if (line === "") continue;
+    if (line === "---") {
+      inFrontMatter = !inFrontMatter;
+      continue;
+    }
+    if (inFrontMatter || line.startsWith("%%")) continue;
+    return line.split(/\s+/)[0];
+  }
+  return undefined;
 }
 
 function quoteMermaidLabel(label: string): string {

@@ -46,6 +46,33 @@ describe("mermaid labels", () => {
     );
   });
 
+  test("keeps array subscripts and quoted pipes intact", () => {
+    expect(sanitiseMermaidLabels('flowchart TD\n  A[arr[0]] --> B["x|y"]')).toBe(
+      'flowchart TD\n  A["arr[0]"] --> B["x|y"]',
+    );
+  });
+
+  test("quotes every edge label in a chain", () => {
+    expect(sanitiseMermaidLabels("flowchart LR\n  A -->|a, b| B -->|c| C")).toBe(
+      'flowchart LR\n  A -->|"a, b"| B -->|"c"| C',
+    );
+  });
+
+  test("skips comments and front matter before the flowchart", () => {
+    const diagram = [
+      "---",
+      "title: add",
+      "---",
+      "%%{init: {'theme':'dark'}}%%",
+      "flowchart TD",
+      "  A[add(left, right)] --> B[sum]",
+    ].join("\n");
+    const result = sanitiseMermaidLabels(diagram);
+    expect(result).toContain('A["add(left, right)"]');
+    expect(result).toContain("title: add");
+    expect(result).toContain("%%{init:");
+  });
+
   test("does not touch sequence diagrams", () => {
     const sequence = "sequenceDiagram\n  A->>B: add(left, right)\n  B-->>A: sum";
     expect(sanitiseMermaidLabels(sequence)).toBe(sequence);
