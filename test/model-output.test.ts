@@ -66,6 +66,27 @@ describe("model output validation", () => {
     expect(parsed.walkthrough.diagram).toContain("flowchart");
   });
 
+  test("accepts a bounded assessment and drops non-strings", () => {
+    const parsed = parseModelReview(
+      body({
+        walkthrough: {
+          files: [{ path: "src/a.ts", purpose: "Source", risk: "medium" }],
+          diagram: "flowchart LR\n  A --> B",
+          risks: [],
+          assessment: ["Change: ordering", "", 7, "Security: none", "Tests: not covered"],
+        },
+      }),
+      [file],
+      20,
+    );
+
+    expect(parsed.walkthrough.assessment).toEqual([
+      "Change: ordering",
+      "Security: none",
+      "Tests: not covered",
+    ]);
+  });
+
   test("drops a finding outside the changed hunks", () => {
     const raw = JSON.parse(body()) as Record<string, unknown>;
     const findings = raw.findings as Array<Record<string, unknown>>;

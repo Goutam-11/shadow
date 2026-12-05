@@ -7,7 +7,7 @@
 `shadow` is a personal pull-request reviewer with two surfaces on one engine:
 
 - **GitHub PR review** — walkthrough comment, inline comments with committable suggestions, a gating check run, delta-only re-reviews.
-- **Agent skills** — `shadow-review`, `shadow-describe`, `shadow-pr`. Thin wrappers that run the CLI and interpret its JSON. No prompt text lives in a skill.
+- **Agent skills** — `shadow-review`, `shadow-describe`, `shadow-pr`. They run the CLI and interpret its JSON; `shadow-review` also carries the agent-side review protocol. No model prompt text lives in a skill.
 
 Model access is the OpenCode Go API (`https://opencode.ai/inference/go`, OpenAI-compatible, bearer `OPENCODE_API_KEY`). One user, repos he owns. Not a product.
 
@@ -97,11 +97,12 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 - The marker SHA is the only state. A delta review sees only the new commit, so `github.ts` must only reply `fixed in <sha>` for prior findings whose path is in that delta (`changedPaths`); an unknown diff passes `[]` and claims nothing.
 - Mermaid flowchart labels are not JavaScript: `A[add(left, right)]` is a parse error. `sanitiseMermaidLabels` walks bracket/brace/round/edge labels with a balanced scanner (array subscripts and quoted pipes included), skipping front matter and comments; sequence diagrams are left alone.
 - `shadow describe` never takes validation results from the model: `renderDescribeBody` always emits the `| _to fill_ |` row. The describe output is untrusted JSON like a review.
-- The three `SKILL.md` files are embedded with Bun text imports, so `skills install` works from the compiled binary; there is no prompt text in a skill (D17), only the CLI contract.
+- The three `SKILL.md` files are embedded with Bun text imports, so `skills install` works from the compiled binary. No model system prompt lives in a skill (D17); `shadow-review` carries the agent-side protocol (security/correctness/test/design lenses, verification, reporting) and the model prompt stays in `prompt.ts`.
 - `@shadow describe` patches the PR body only when it already contains `<!-- shadow:describe -->`; `@shadow ask` strips `@`-mentions from the answer before posting.
 - The `review.yml` guard job blocks fork PRs before checkout. Same-repo PR code is trusted (D6, one owner); do not add a machine account or a PAT to "fix" that. The optional App token below is for write authorship only, never for the guard.
 - Bot identity is a single-user GitHub App (D24). `review.yml` mints an installation token with `actions/create-github-app-token@v3` only when `SHADOW_APP_ID` + `SHADOW_APP_PRIVATE_KEY` exist, and passes it as `GITHUB_TOKEN` (`shadow-sama-bot[bot]`); without them it falls back to `github.token` (`github-actions[bot]`). Never print or commit the private key. Setup: `docs/GITHUB_APP.md`.
 - `biome.json` (linter preset, formatter off) and `.semgrep.yml` (four offline rules) are what make those tools actually run. The tool runner only lints **changed** files, so a PR that touches no TS/JS shows `no JavaScript/TypeScript files changed`. Semgrep intentionally uses only the local rules file; never point it at a network registry in CI.
+- The review walkthrough has a visible `Assessment` (Change/Security/Correctness/Tests/Not verified) separate from the collapsed tool notes. The model also receives the PR title/body in an untrusted `<pr_intent>` block; keep that fencing if you touch `prompt.ts`.
 - Inline noise is capped by `budget.maxInlineComments` (default 5, hard cap 20): only blockers and majors with a committable suggestion go inline; everything else is collapsed in the walkthrough but still annotated on the check. `publishReview` clamps a repo value above 20. Do not raise `MODEL_FINDING_CAP` (20) to change this.
 - GitHub Free includes $12/month of Actions compute on private repos; public repos are free. A review must fit in a few minutes.
 - `bunx shadow` is a consumer-installed check, not a fresh-checkout check: `bunx` looks in the current project's `node_modules/.bin` or the registry. In this checkout use `bun src/cli.ts --version`; the installed binary is `shadow --version`.

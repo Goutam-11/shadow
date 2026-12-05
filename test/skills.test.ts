@@ -55,6 +55,16 @@ describe("skills install", () => {
     }
   });
 
+  test("shadow-review carries an independent security/correctness protocol", () => {
+    const source = SKILL_SOURCES["shadow-review"];
+    expect(source).toContain("Security");
+    expect(source).toContain("Correctness");
+    expect(source).toContain("Tests");
+    expect(source).toContain("Improvements");
+    expect(source).toContain("Coverage");
+    expect(source).not.toContain("do not review the diff yourself");
+  });
+
   test("the CLI refuses an unknown or missing install target", async () => {
     const invalid = await run(["skills", "install", "--target", "vim"]);
     expect(invalid.code).toBe(2);

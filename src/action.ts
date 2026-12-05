@@ -351,6 +351,7 @@ async function runReview(
       format: "json",
       target: { mode: "pr", owner, repo, number },
       priorFindings: prior,
+      prIntent: { title: pr.title, body: pr.body },
     });
 
     if (review.report.target.headSha !== headSha) {

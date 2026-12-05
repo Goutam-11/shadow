@@ -43,6 +43,8 @@ export interface ReviewLocalOptions {
   toolPaths?: ToolPaths;
   /** Present when the run is a GitHub PR review; the local CLI leaves it unset. */
   target?: ReviewTarget;
+  /** PR title/body for intent checks; untrusted context. */
+  prIntent?: { title: string; body: string };
   priorFindings?: readonly PriorFindingSummary[];
 }
 
@@ -77,6 +79,7 @@ export interface ParsedModelReview {
     files: ReviewReport["walkthrough"]["files"];
     diagram: string;
     risks: string[];
+    assessment: string[];
   };
   findings: Finding[];
   dropped: number;
@@ -159,6 +162,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     instructions: options.config.review.instructions,
     maxFindings: findingCap,
     ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
+    ...(options.prIntent === undefined ? {} : { prIntent: options.prIntent }),
   });
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
@@ -208,6 +212,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         ? parsed.walkthrough.diagram
         : diagramFor(diff.files, findings, diff.skipped.length),
     risks,
+    assessment: parsed.walkthrough.assessment,
     ...(options.target === undefined ? {} : { pr: options.target }),
   });
 
@@ -244,6 +249,13 @@ export function parseModelReview(
   const risks = Array.isArray(walkthrough.risks)
     ? walkthrough.risks.filter((risk): risk is string => typeof risk === "string")
     : [];
+  const assessment = Array.isArray(walkthrough.assessment)
+    ? walkthrough.assessment
+        .filter((note): note is string => typeof note === "string")
+        .map((note) => truncate(note.trim(), 400))
+        .filter((note) => note !== "")
+        .slice(0, 8)
+    : [];
 
   if (!Array.isArray(root.findings)) {
     throw new ModelOutputError("model output findings must be an array");
@@ -275,6 +287,7 @@ export function parseModelReview(
       files: walkthroughFiles,
       diagram: diagram ?? "",
       risks,
+      assessment,
     },
     findings,
     dropped,
@@ -476,6 +489,7 @@ function buildReport(input: {
   walkthroughFiles: ReviewReport["walkthrough"]["files"];
   diagram: string;
   risks: readonly string[];
+  assessment?: readonly string[];
 }): ReviewReport {
   const counts = countSeverities(input.findings);
   const effort = effortFor({
@@ -516,7 +530,7 @@ function buildReport(input: {
     },
     summary: {
       verdict: verdictFor(counts),
-      oneLine: truncate(input.oneLine, 120),
+      oneLine: truncate(input.oneLine, 160),
       effort,
       counts,
     },
@@ -524,6 +538,7 @@ function buildReport(input: {
       files: [...input.walkthroughFiles],
       diagram: input.diagram,
       risks: [...input.risks],
+      assessment: [...(input.assessment ?? [])],
     },
     findings: [...input.findings],
   };
