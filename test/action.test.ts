@@ -6,6 +6,7 @@ import {
   CheckReporter,
   decideConclusion,
   parsePriorFindings,
+  publishReview,
   routeEvent,
   runAction,
   selectBase,
@@ -800,6 +801,38 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     const body = fake.issueComments[0]?.body ?? "";
     expect(body).toContain("not an ancestor of HEAD (force-push)");
     expect(body).toContain("Reviewed the full merge-base diff");
+    expect(fake.replies).toHaveLength(0);
+  });
+
+  test("an empty changed-path set never claims a fix", async () => {
+    const root = makeRepo();
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const fake = new FakeGitHub({
+      pr: prFor({ headSha: "a".repeat(40), baseSha: "b".repeat(40), branch: "feat/x" }),
+    });
+    const prior = reviewComment({
+      id: 501,
+      path: "src/install.ts",
+      line: 45,
+      body: priorBody("deadbeef", "blocker", "Manifest order"),
+    });
+
+    await publishReview({
+      client: fake,
+      owner: "Goutam-11",
+      repo: "shadow",
+      number: 11,
+      headSha: "a".repeat(40),
+      config: fixtureConfig(root),
+      report: reportWith([]),
+      delta: { kind: "full", reason: "initial" },
+      existingIssueComments: [],
+      reviewComments: [prior],
+      priorFindings: parsePriorFindings([prior]),
+      changedPaths: [],
+      log: () => {},
+    });
+
     expect(fake.replies).toHaveLength(0);
   });
 
