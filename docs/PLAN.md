@@ -166,7 +166,7 @@ interface ReviewReport {
   };
   summary: {
     verdict: Verdict;
-    oneLine: string;          // ≤ 240 chars: verdict and main reason
+    oneLine: string;          // ≤ 320 chars: verdict and main reason
     effort: 1 | 2 | 3 | 4 | 5;
     counts: Record<Severity, number>;
   };

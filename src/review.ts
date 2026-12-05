@@ -530,7 +530,7 @@ function buildReport(input: {
     },
     summary: {
       verdict: verdictFor(counts),
-      oneLine: truncate(input.oneLine, 240),
+      oneLine: truncate(input.oneLine, 320),
       effort,
       counts,
     },
