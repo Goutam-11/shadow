@@ -7,12 +7,14 @@
  */
 
 import { postLocalReview } from "./action.ts";
-import { ConfigError, formatConfigCheck, loadConfig } from "./config.ts";
-import { GitError, currentBranch, readRemote } from "./git.ts";
+import { ConfigError, formatConfigCheck, loadConfig, type ShadowConfig } from "./config.ts";
+import { DescribeOutputError, askLocal, describeLocal } from "./describe.ts";
+import { GitError, currentBranch, readHead, readRemote } from "./git.ts";
 import { createGitHubClient, type GitHubClient } from "./github.ts";
 import { ModelError, createOpenCodeClient, type ModelClient } from "./model.ts";
 import { reviewLocal } from "./review.ts";
-import type { ReportFormat } from "./report.ts";
+import { DESCRIBE_MARKER, brandLine, type ReportFormat } from "./report.ts";
+import { installSkills, type SkillTarget } from "./skills.ts";
 import type { ToolPaths } from "./tools.ts";
 import { VERSION } from "./version.ts";
 
@@ -60,21 +62,25 @@ const DESCRIBE_HELP = `shadow describe — write a PR body in the repo's templat
 Usage: shadow describe [options]
 
 Options:
-  --post      Write the body to the branch's GitHub PR  [D22]
-  -h, --help  Print this help
+  --format <md|json>  Output format (default: md)
+  --staged            Describe the staged diff instead of the working tree
+  --branch <ref>      Base ref (default: origin/main)
+  --post              Patch the branch's PR body (only if it has <!-- shadow:describe -->)
+  -h, --help          Print this help
 
-docs/PLAN.md §9 phase 4 implements this command.`;
+The validation table is always emitted with placeholder rows.`;
 
-const PR_HELP = `shadow pr — review or respond to a pull request
+const PR_HELP = `shadow pr — review, describe or ask about a pull request
 
-Usage: shadow pr <number> [options]
+Usage: shadow pr <number> [review|describe|ask] [options]
 
 Options:
   --format <md|json>        Output format (default: md); sarif lands in phase 5 [D19]
   --post                    Write to GitHub (writes require this)               [D22]
   -h, --help                Print this help
 
-docs/PLAN.md §9 phase 3 implements this command.`;
+The checkout must be the PR head. \`describe --post\` patches the body only when
+it contains <!-- shadow:describe -->.`;
 
 const FIX_HELP = `shadow fix — apply high-confidence suggestions from a JSON report
 
@@ -95,7 +101,7 @@ Options:
   --target <dsh|opencode>  Install target (default: dsh)  [M6]
   -h, --help               Print this help
 
-docs/PLAN.md §9 phase 4 implements this command.`;
+Writes three SKILL.md directories; the skill runs the CLI and interprets JSON.`;
 
 const CONFIG_HELP = `shadow config — inspect configuration
 
@@ -108,10 +114,7 @@ Options:
   -h, --help  Print this help`;
 
 const PLANNED_HELP: Readonly<Record<string, string>> = {
-  describe: DESCRIBE_HELP,
-  pr: PR_HELP,
   fix: FIX_HELP,
-  skills: SKILLS_HELP,
 };
 
 export interface CliResult {
@@ -139,6 +142,9 @@ export async function run(argv: readonly string[], options: CliOptions = {}): Pr
 
   if (first === "config") return runConfig(rest, options);
   if (first === "review") return await runReview(rest, options);
+  if (first === "describe") return await runDescribe(rest, options);
+  if (first === "pr") return await runPr(rest, options);
+  if (first === "skills") return runSkills(rest, options);
 
   const plannedHelp = PLANNED_HELP[first];
   if (plannedHelp !== undefined) {
@@ -233,18 +239,7 @@ async function runReview(args: readonly string[], options: CliOptions): Promise<
     throw error;
   }
 
-  let modelClient = options.modelClient;
-  if (modelClient === undefined) {
-    const apiKey = process.env.OPENCODE_API_KEY;
-    modelClient =
-      apiKey === undefined || apiKey === ""
-        ? {
-            complete: async () => {
-              throw new ModelError("OPENCODE_API_KEY is not set", 0);
-            },
-          }
-        : createOpenCodeClient({ apiKey, model: config.model });
-  }
+  const modelClient = resolveModelClient(config, options);
 
   try {
     const cwd = options.cwd ?? process.cwd();
@@ -292,6 +287,273 @@ async function runReview(args: readonly string[], options: CliOptions): Promise<
       out: `review failed: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+}
+
+function resolveModelClient(config: ShadowConfig, options: CliOptions): ModelClient {
+  if (options.modelClient !== undefined) return options.modelClient;
+  const apiKey = process.env.OPENCODE_API_KEY;
+  if (apiKey === undefined || apiKey === "") {
+    return {
+      complete: async () => {
+        throw new ModelError("OPENCODE_API_KEY is not set", 0);
+      },
+    };
+  }
+  return createOpenCodeClient({ apiKey, model: config.model });
+}
+
+interface GitHubContext {
+  client: GitHubClient;
+  remote: { owner: string; repo: string };
+  branch: string;
+}
+
+function githubContext(options: CliOptions): GitHubContext | CliResult {
+  const cwd = options.cwd ?? process.cwd();
+  const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "";
+  if (token === "" && options.githubClient === undefined) {
+    return { code: 2, out: "this command needs GITHUB_TOKEN or GH_TOKEN" };
+  }
+  const remote = readRemote(cwd);
+  if (remote === undefined) {
+    return { code: 2, out: "this command needs a GitHub origin remote" };
+  }
+  const client =
+    options.githubClient ?? createGitHubClient({ token, log: (line) => console.error(line) });
+  return { client, remote, branch: currentBranch(cwd) };
+}
+
+async function runDescribe(args: readonly string[], options: CliOptions): Promise<CliResult> {
+  if (hasHelp(args)) return { code: 0, out: DESCRIBE_HELP };
+
+  let format: "md" | "json" = "md";
+  let post = false;
+  let staged = false;
+  let baseRef = "origin/main";
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "--post") {
+      post = true;
+      continue;
+    }
+    if (arg === "--staged") {
+      staged = true;
+      continue;
+    }
+    if (arg === "--format" || arg === "--branch") {
+      const value = args[index + 1];
+      if (value === undefined || value.startsWith("-")) {
+        return { code: 2, out: `missing value for ${arg}\n\n${DESCRIBE_HELP}` };
+      }
+      index += 1;
+      if (arg === "--format") {
+        if (value !== "md" && value !== "json") {
+          return { code: 2, out: `unknown format: ${value}\n\n${DESCRIBE_HELP}` };
+        }
+        format = value;
+      } else {
+        baseRef = value;
+      }
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return { code: 2, out: `unknown option for describe: ${arg}\n\n${DESCRIBE_HELP}` };
+    }
+    return { code: 2, out: `describe takes no positional arguments: ${arg}\n\n${DESCRIBE_HELP}` };
+  }
+
+  const cwd = options.cwd ?? process.cwd();
+  let config: ShadowConfig;
+  try {
+    config = loadConfig(options).config;
+  } catch (error) {
+    if (error instanceof ConfigError) return { code: 2, out: `invalid config: ${error.message}` };
+    throw error;
+  }
+
+  try {
+    const result = await describeLocal({
+      cwd,
+      config,
+      modelClient: resolveModelClient(config, options),
+      baseRef,
+      staged,
+      format,
+    });
+    if (!post) return { code: result.code, out: result.out };
+
+    const ctx = githubContext(options);
+    if ("code" in ctx) return ctx;
+    const pr = await ctx.client.findPullRequestForHead(ctx.remote.owner, ctx.remote.repo, ctx.branch);
+    if (pr === undefined) {
+      return { code: 2, out: "no open pull request for this branch; nothing was posted" };
+    }
+    if (pr.headSha !== readHead(cwd)) {
+      return {
+        code: 2,
+        out: `local HEAD is not the PR head ${pr.headSha.slice(0, 7)}; push before posting`,
+      };
+    }
+    if (!pr.body.includes(DESCRIBE_MARKER)) {
+      return {
+        code: 2,
+        out: "refusing to overwrite a PR body without <!-- shadow:describe -->",
+      };
+    }
+    await ctx.client.updatePullRequestBody(ctx.remote.owner, ctx.remote.repo, pr.number, result.output.body);
+    return { code: 0, out: result.out };
+  } catch (error) {
+    return { code: 2, out: `describe failed: ${errorMessage(error)}` };
+  }
+}
+
+function runSkills(args: readonly string[], options: CliOptions): CliResult {
+  if (args.length === 0 || hasHelp(args)) return { code: 0, out: SKILLS_HELP };
+  if (args[0] !== "install") {
+    return { code: 2, out: `unknown skills command: ${args[0]}\n\n${SKILLS_HELP}` };
+  }
+
+  let target: SkillTarget = "dsh";
+  for (let index = 1; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "--target") {
+      const value = args[index + 1];
+      if (value !== "dsh" && value !== "opencode") {
+        return { code: 2, out: `--target must be dsh or opencode\n\n${SKILLS_HELP}` };
+      }
+      target = value;
+      index += 1;
+      continue;
+    }
+    return { code: 2, out: `unknown option for skills install: ${arg}\n\n${SKILLS_HELP}` };
+  }
+
+  const installed = installSkills({
+    target,
+    cwd: options.cwd ?? process.cwd(),
+    ...(options.home === undefined ? {} : { home: options.home }),
+  });
+  return {
+    code: 0,
+    out: installed.map((skill) => `installed ${skill.name} -> ${skill.path}`).join("\n"),
+  };
+}
+
+async function runPr(args: readonly string[], options: CliOptions): Promise<CliResult> {
+  if (hasHelp(args)) return { code: 0, out: PR_HELP };
+  const number = Number(args[0]);
+  if (!Number.isInteger(number) || number < 1) {
+    return { code: 2, out: `pr needs a pull request number\n\n${PR_HELP}` };
+  }
+
+  const command = args[1] ?? "review";
+  if (command !== "review" && command !== "describe" && command !== "ask") {
+    return { code: 2, out: `unknown pr command: ${command}\n\n${PR_HELP}` };
+  }
+
+  let format: "md" | "json" = "md";
+  let post = false;
+  let question = "";
+  if (command === "ask") {
+    question = args.slice(2).filter((arg) => arg !== "--post").join(" ").trim();
+    post = args.slice(2).includes("--post");
+    if (question === "") {
+      return { code: 2, out: `pr ask needs a question\n\n${PR_HELP}` };
+    }
+  } else {
+    for (let index = 2; index < args.length; index += 1) {
+      const arg = args[index] ?? "";
+      if (arg === "--post") {
+        post = true;
+        continue;
+      }
+      if (arg === "--format") {
+        const value = args[index + 1];
+        if (value !== "md" && value !== "json") {
+          return { code: 2, out: `--format must be md or json\n\n${PR_HELP}` };
+        }
+        format = value;
+        index += 1;
+        continue;
+      }
+      return { code: 2, out: `unknown option for pr: ${arg}\n\n${PR_HELP}` };
+    }
+  }
+
+  const ctx = githubContext(options);
+  if ("code" in ctx) return ctx;
+  const cwd = options.cwd ?? process.cwd();
+
+  try {
+    const pr = await ctx.client.getPullRequest(ctx.remote.owner, ctx.remote.repo, number);
+    if (readHead(cwd) !== pr.headSha) {
+      return {
+        code: 2,
+        out: `checkout HEAD is not the PR head ${pr.headSha.slice(0, 7)}; check out the PR head first`,
+      };
+    }
+
+    let config: ShadowConfig;
+    try {
+      config = loadConfig(options).config;
+    } catch (error) {
+      if (error instanceof ConfigError) return { code: 2, out: `invalid config: ${error.message}` };
+      throw error;
+    }
+    const modelClient = resolveModelClient(config, options);
+    const baseRef = `origin/${pr.baseRef}`;
+
+    if (command === "describe") {
+      const result = await describeLocal({ cwd, config, modelClient, baseRef, format });
+      if (!post) return { code: 0, out: result.out };
+      if (!pr.body.includes(DESCRIBE_MARKER)) {
+        return { code: 2, out: "refusing to overwrite a PR body without <!-- shadow:describe -->" };
+      }
+      await ctx.client.updatePullRequestBody(ctx.remote.owner, ctx.remote.repo, pr.number, result.output.body);
+      return { code: 0, out: result.out };
+    }
+
+    if (command === "ask") {
+      const result = await askLocal({ cwd, config, modelClient, question, baseRef });
+      if (post) {
+        await ctx.client.createIssueComment(
+          ctx.remote.owner,
+          ctx.remote.repo,
+          pr.number,
+          `${brandLine()}\n\n${result.answer}`,
+        );
+      }
+      return { code: 0, out: result.answer };
+    }
+
+    const result = await reviewLocal({
+      cwd,
+      config,
+      modelClient,
+      baseRef,
+      format,
+      target: { mode: "pr", owner: ctx.remote.owner, repo: ctx.remote.repo, number },
+    });
+    if (!post) return { code: result.code, out: result.out };
+    const posted = await postLocalReview({
+      client: ctx.client,
+      cwd,
+      config,
+      report: result.report,
+      remote: ctx.remote,
+      pr,
+      changedPaths: result.diagnostics.changedPaths,
+      log: (line) => console.error(line),
+    });
+    if (posted.code !== 0) return { code: posted.code, out: `${result.out}\n${posted.out}` };
+    return { code: 0, out: result.out };
+  } catch (error) {
+    return { code: 2, out: `pr ${command} failed: ${errorMessage(error)}` };
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function hasHelp(args: readonly string[]): boolean {

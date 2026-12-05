@@ -1,0 +1,17 @@
+{
+  "id": "chatcmpl-recorded-describe",
+  "object": "chat.completion",
+  "created": 1764979200,
+  "model": "deepseek-v4.1-flash",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"why\":\"The installer bakes assets before the manifest is persisted, so the first install after a version bump reads the previous manifest.\",\"whatChanged\":[\"Moves the manifest write before bake() in src/install.ts\",\"Adds a fallback note to the walkthrough\"],\"diagram\":\"flowchart LR\\n  A[install] --> B[bake]\\n  B --> C[manifest]\",\"risk\":\"Every install now performs the write first; a failed write blocks the bake instead of leaving a stale artifact.\",\"rollback\":\"Revert this commit; the previous ordering is self-contained and no data migration is involved.\",\"validation\":[{\"check\":\"tests\",\"command\":\"bun test\",\"result\":\"all pass\"}]}"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": { "prompt_tokens": 22100, "completion_tokens": 812 }
+}

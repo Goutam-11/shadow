@@ -54,6 +54,7 @@ export class FakeGitHub implements GitHubClient {
   checkRunCreates = 0;
   checkRunUpdates: Array<{ id: number; input: UpdateCheckRunInput }> = [];
   updateIssueCommentCalls = 0;
+  pullRequestBodyUpdates = 0;
 
   private nextCommentId = 1_000;
 
@@ -117,6 +118,16 @@ export class FakeGitHub implements GitHubClient {
   async deleteIssueComment(): Promise<void> {
     // Not needed by phase 3; implemented for the interface.
     throw new GitHubError({ status: 405, method: "DELETE", path: "comment", body: "not used" });
+  }
+
+  async updatePullRequestBody(
+    _owner: string,
+    _repo: string,
+    _number: number,
+    body: string,
+  ): Promise<void> {
+    this.pullRequestBodyUpdates += 1;
+    this.pr.body = body;
   }
 
   async listReviewComments(): Promise<ReviewComment[]> {
