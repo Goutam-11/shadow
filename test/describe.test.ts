@@ -14,7 +14,7 @@ import {
 } from "../src/describe.ts";
 import type { PullRequestInfo } from "../src/github.ts";
 import type { ModelClient } from "../src/model.ts";
-import { createCommittedFixtureRepo } from "./helpers/repo.ts";
+import { commitAll, createCommittedFixtureRepo, git, makeRepo } from "./helpers/repo.ts";
 import { FakeGitHub } from "./helpers/fake-github.ts";
 
 const cleanups: Array<() => void> = [];
@@ -172,6 +172,29 @@ describe("describe — F5", () => {
     expect(output.sections).toBeDefined();
   });
 
+  test("--post refuses an empty diff without touching the body", async () => {
+    const root = makeRepo();
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+    const head = commitAll(root, "base");
+    git(root, ["update-ref", "refs/remotes/origin/main", head]);
+    const fake = new FakeGitHub({
+      pr: prFor({ headSha: head, baseSha: head, branch: "main" }, "<!-- shadow:describe -->\nold"),
+    });
+    const home = tempHome();
+
+    const result = await run(["describe", "--post"], {
+      cwd: root,
+      home,
+      modelClient: recordedModel("describe.json"),
+      githubClient: fake,
+    });
+
+    expect(result.code).toBe(2);
+    expect(result.out).toContain("nothing to describe");
+    expect(fake.pullRequestBodyUpdates).toBe(0);
+  });
+
   test("--post patches only a shadow-owned PR body", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);
@@ -273,13 +296,14 @@ describe("action describe and pr", () => {
     expect(fake.checkRunCreates).toBe(0);
   });
 
-  test("@shadow describe refuses a hand-written body", async () => {
+  test("@shadow describe refuses a hand-written body before calling the model", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);
     const fake = new FakeGitHub({
       pr: prFor(repo, "# Why\n\nhand-written"),
       files: [{ path: "src/install.ts", status: "modified" }],
     });
+    let modelCalls = 0;
 
     const result = await runAction({
       cwd: repo.root,
@@ -287,11 +311,17 @@ describe("action describe and pr", () => {
       payload: commentPayload("@shadow describe"),
       config: configWithToolsOff(repo.root),
       client: fake,
-      modelClient: recordedModel("describe.json"),
+      modelClient: {
+        complete: async () => {
+          modelCalls += 1;
+          throw new Error("the model must not run for a hand-written body");
+        },
+      },
       log: () => {},
     });
 
     expect(result.code).toBe(0);
+    expect(modelCalls).toBe(0);
     expect(fake.pullRequestBodyUpdates).toBe(0);
     expect(fake.issueComments[0]?.body).toContain("not written by shadow");
   });

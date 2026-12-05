@@ -55,9 +55,13 @@ describe("skills install", () => {
     }
   });
 
-  test("the CLI refuses an unknown install target", async () => {
-    const result = await run(["skills", "install", "--target", "vim"]);
-    expect(result.code).toBe(2);
-    expect(result.out).toContain("--target must be dsh or opencode");
+  test("the CLI refuses an unknown or missing install target", async () => {
+    const invalid = await run(["skills", "install", "--target", "vim"]);
+    expect(invalid.code).toBe(2);
+    expect(invalid.out).toContain("--target must be dsh or opencode");
+
+    const missing = await run(["skills", "install", "--target"]);
+    expect(missing.code).toBe(2);
+    expect(missing.out).toContain("missing value for --target");
   });
 });

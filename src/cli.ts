@@ -381,6 +381,9 @@ async function runDescribe(args: readonly string[], options: CliOptions): Promis
       format,
     });
     if (!post) return { code: result.code, out: result.out };
+    if (result.changedPaths.length === 0) {
+      return { code: 2, out: "nothing to describe; the PR body was not changed" };
+    }
 
     const ctx = githubContext(options);
     if ("code" in ctx) return ctx;
@@ -418,6 +421,9 @@ function runSkills(args: readonly string[], options: CliOptions): CliResult {
     const arg = args[index] ?? "";
     if (arg === "--target") {
       const value = args[index + 1];
+      if (value === undefined) {
+        return { code: 2, out: `missing value for --target\n\n${SKILLS_HELP}` };
+      }
       if (value !== "dsh" && value !== "opencode") {
         return { code: 2, out: `--target must be dsh or opencode\n\n${SKILLS_HELP}` };
       }
@@ -455,8 +461,13 @@ async function runPr(args: readonly string[], options: CliOptions): Promise<CliR
   let post = false;
   let question = "";
   if (command === "ask") {
-    question = args.slice(2).filter((arg) => arg !== "--post").join(" ").trim();
-    post = args.slice(2).includes("--post");
+    const rest = args.slice(2);
+    post = rest.includes("--post");
+    const unknown = rest.find((arg) => arg.startsWith("-") && arg !== "--post");
+    if (unknown !== undefined) {
+      return { code: 2, out: `unknown option for pr ask: ${unknown}\n\n${PR_HELP}` };
+    }
+    question = rest.filter((arg) => arg !== "--post").join(" ").trim();
     if (question === "") {
       return { code: 2, out: `pr ask needs a question\n\n${PR_HELP}` };
     }
@@ -506,6 +517,9 @@ async function runPr(args: readonly string[], options: CliOptions): Promise<CliR
     if (command === "describe") {
       const result = await describeLocal({ cwd, config, modelClient, baseRef, format });
       if (!post) return { code: 0, out: result.out };
+      if (result.changedPaths.length === 0) {
+        return { code: 2, out: "nothing to describe; the PR body was not changed" };
+      }
       if (!pr.body.includes(DESCRIBE_MARKER)) {
         return { code: 2, out: "refusing to overwrite a PR body without <!-- shadow:describe -->" };
       }

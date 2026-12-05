@@ -60,6 +60,8 @@ describe("shadow cli", () => {
     expect((await run(["describe", "--bad-flag"])).code).toBe(2);
     expect((await run(["pr"])).code).toBe(2);
     expect((await run(["pr", "11", "unknown"])).code).toBe(2);
+    expect((await run(["pr", "11", "ask", "--format", "json", "why?"])).code).toBe(2);
+    expect((await run(["pr", "11", "ask"])).code).toBe(2);
   });
 
   test("review --help exits 0 and lists every review flag", async () => {

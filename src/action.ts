@@ -204,25 +204,33 @@ async function runDescribeCommand(
     if (readHead(input.cwd) !== pr.headSha) {
       throw new ActionError("github", `checkout HEAD is not the PR head ${pr.headSha.slice(0, 7)}`);
     }
+    if (!pr.body.includes(DESCRIBE_MARKER)) {
+      await input.client.createIssueComment(
+        owner,
+        repo,
+        number,
+        `${brandLine()}\n\nThis PR body was not written by shadow (missing \`${DESCRIBE_MARKER}\`), so I did not overwrite it. Run \`shadow describe\` and replace the body once.`,
+      );
+      return { code: 0, out: "PR body is not shadow-owned; posted a refusal instead" };
+    }
+
     const result = await describeLocal({
       cwd: input.cwd,
       config: input.config,
       modelClient: input.modelClient,
       baseRef: `origin/${pr.baseRef}`,
     });
-
-    if (pr.body.includes(DESCRIBE_MARKER)) {
-      await input.client.updatePullRequestBody(owner, repo, number, result.output.body);
-      return { code: 0, out: `updated the PR body for ${owner}/${repo}#${number}` };
+    if (result.changedPaths.length === 0) {
+      await input.client.createIssueComment(
+        owner,
+        repo,
+        number,
+        `${brandLine()}\n\nNothing reviewable in this diff; the PR body was not changed.`,
+      );
+      return { code: 0, out: "nothing to describe; PR body unchanged" };
     }
-
-    await input.client.createIssueComment(
-      owner,
-      repo,
-      number,
-      `${brandLine()}\n\nThis PR body was not written by shadow (missing \`${DESCRIBE_MARKER}\`), so I did not overwrite it. Run \`shadow describe\` and replace the body once.`,
-    );
-    return { code: 0, out: "PR body is not shadow-owned; posted a refusal instead" };
+    await input.client.updatePullRequestBody(owner, repo, number, result.output.body);
+    return { code: 0, out: `updated the PR body for ${owner}/${repo}#${number}` };
   } catch (error) {
     const failure = classifyFailure(error);
     log(`shadow describe failed (${failure.stage}): ${failure.message}`);
