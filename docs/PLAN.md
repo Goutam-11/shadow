@@ -71,23 +71,29 @@ shadow/
 │   ├── review.yml                  reusable workflow every repo calls
 │   └── ci.yml                      typecheck, unit tests, recorded-fixture tests
 ├── src/
-│   ├── cli.ts                      arg parsing (node:util parseArgs), command routing
-│   ├── config.ts                   .review.yml + user defaults, validation, merge
+│   ├── action/                     event routing, PR commands, publish, checks, failures
+│   ├── cli/                        arg parsing, help, command handlers
+│   ├── config/                     .review.yml schema, defaults, merge, validation
+│   ├── describe/                   describe/ask pipeline and output parsing
+│   ├── git/                        exec, refs, diff, classify, caps        [only git caller]
+│   ├── github/                     typed REST client                     [only GitHub writer]
+│   ├── model/                      OpenCode Go client, retry, accounting  [only model caller]
+│   ├── prompt/                     review/describe/ask prompts, diff rendering
+│   ├── report/                     report types, formulas, md/json/walkthrough [only serialiser]
+│   ├── review/                     pipeline, model-output parser, report builder, mermaid
+│   ├── tools/                      tsc/eslint/biome/ruff/mypy/semgrep/gitleaks runners
+│   ├── skills/                     three SKILL.md sources, copied by `shadow skills install`
+│   ├── action.ts, cli.ts, ...      thin facades to the folders (public entry points)
+│   ├── skills.ts                   embedded sources + `skills install`
 │   ├── version.ts                  shared VERSION constant
-│   ├── git.ts                      merge-base, diff, classify, caps        [only git caller]
-│   ├── tools.ts                    eslint/biome/tsc, ruff/mypy, semgrep, gitleaks
-│   ├── review.ts                   local pipeline: diff -> tools -> report
-│   ├── prompt.ts                   system + user prompt, injection defence
-│   ├── model.ts                    OpenCode Go client, retry, request accounting
-│   ├── report.ts                   ReviewReport type + md/json/sarif         [only serializer]
-│   ├── github.ts                   REST calls;                         [only GitHub writer]
-│   ├── action.ts                   event routing for CI
-│   └── skills/                     three SKILL.md sources, copied by `shadow skills install`
+│   └── README.md                   layout, dependency direction and boundary rules
 ├── test/
 │   ├── fixtures/seeded-bug/        a repo with one ordering bug + one F401 + a lockfile
 │   ├── fixtures/clean/
 │   └── recorded/*.json             recorded model responses for deterministic CI
 ├── docs/PLAN.md
+├── docs/GITHUB_APP.md
+├── docs/REVIEW-COMPARISON.md
 ├── package.json
 ├── tsconfig.json
 ├── README.md
@@ -96,11 +102,12 @@ shadow/
 
 ### Single-writer rule
 
-- `git.ts` is the only module that shells out to `git`. Nothing else parses porcelain output.
-- `github.ts` is the only module that mutates GitHub. Every write goes through one `gh()` helper that logs method + path.
-- `report.ts` is the only module that serialises a report. The Action, the CLI and the skill all print through it.
-- `model.ts` is the only module that calls a network model endpoint.
+- `src/git/` is the only code that shells out to `git`. Nothing else parses porcelain output. The root `src/git.ts` is a re-export facade.
+- `src/github/` is the only code that mutates GitHub. Every write goes through one client helper that logs method + path. The root `src/github.ts` is a facade.
+- `src/report/` is the only code that serialises a report. The Action, the CLI and the skill all print through the facade.
+- `src/model/` is the only code that calls a network model endpoint.
 - Model output is untrusted input: it is parsed, schema-validated, and every finding's `path`/`line` is checked against the actual changed hunks before it can exist. A finding on a line that was not changed is dropped, not posted.
+- Folder boundaries are explicit: a module imports another domain through its public facade/`index.ts`, never into its internals. `src/README.md` is the map.
 
 ### Data flow
 

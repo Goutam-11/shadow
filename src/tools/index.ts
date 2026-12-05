@@ -1,0 +1,14 @@
+/**
+ * Public surface of the deterministic tool layer. Per-tool runners live in
+ * this directory; `src/tools.ts` re-exports this barrel unchanged.
+ */
+export { runTools } from "./runner.ts";
+export {
+  TOOL_NAMES,
+  type RunToolsOptions,
+  type ToolName,
+  type ToolOutcome,
+  type ToolPaths,
+  type ToolsResult,
+} from "./types.ts";
+export { TOOL_PINS } from "./shared.ts";

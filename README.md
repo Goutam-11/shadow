@@ -24,11 +24,13 @@ Not a product: one user, repos he owns. No dashboard, no multi-tenant GitHub App
 
 - `docs/PLAN.md` — decision table (D1–D29), architecture, schema, flows, formulas, UI states, risks, phases, open micro-decisions.
 - `docs/GITHUB_APP.md` — one-time setup for posting as `shadow-sama-bot[bot]`, plus the `github-actions[bot]` fallback.
+- `docs/REVIEW-COMPARISON.md` — capability comparison with CodeRabbit, PR-Agent and adjacent tools, plus a prioritised gap roadmap.
 - `biome.json` — Biome linter preset (formatter off) so the review actually runs Biome on changed TS/JS files.
 - `.semgrep.yml` — offline local Semgrep rules (eval, `new Function`, `shell: true`, dynamic exec); network rules stay off.
 - `assets/shadow-mark.svg` — the mark used in the README and the walkthrough header (PNG preview alongside).
 - `opendesign/mockups/shadow-logo/` — the mark's light/dark brand sheet and usage notes.
 - `src/skills/` — the three `SKILL.md` sources, embedded into the binary by `src/skills.ts`.
+- `src/README.md` — module layout: domain folders with thin root facades, the single-writer boundaries, and the dependency direction.
 
 ## License
 

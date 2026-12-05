@@ -1,0 +1,123 @@
+import type { DiffFile, SkippedFile, TruncatedFile } from "../git.ts";
+import {
+  countSeverities,
+  effortFor,
+  verdictFor,
+  type Finding,
+  type ReviewReport,
+} from "../report.ts";
+import { VERSION } from "../version.ts";
+import { truncate } from "./text.ts";
+import type { ReviewTarget } from "./types.ts";
+
+/**
+ * Deterministic report assembly: severity counts, effort, verdict, skip and
+ * truncation bookkeeping. No model output is trusted here beyond the findings
+ * that already passed parse.ts.
+ */
+
+const SECURITY_PATH = /(^|\/)(auth|security|crypto|secrets?)(\/|\.|$)/i;
+const MIGRATION_PATH = /(^|\/)migrations?\//i;
+
+export function buildReport(input: {
+  files: readonly DiffFile[];
+  skipped: readonly SkippedFile[];
+  truncated: readonly TruncatedFile[];
+  findings: readonly Finding[];
+  target: { headSha: string; baseRef: string; mergeBase: string };
+  pr?: ReviewTarget;
+  model: ReviewReport["model"];
+  oneLine: string;
+  walkthroughFiles: ReviewReport["walkthrough"]["files"];
+  diagram: string;
+  risks: readonly string[];
+  assessment?: readonly string[];
+}): ReviewReport {
+  const counts = countSeverities(input.findings);
+  const effort = effortFor({
+    changedLines: input.files.reduce((sum, file) => sum + file.keptLines, 0),
+    files: input.files.length,
+    newFiles: input.files.filter((file) => file.status === "added").length,
+    touchesSecurity: input.files.some((file) => SECURITY_PATH.test(file.path)),
+    touchesMigration: input.files.some((file) => MIGRATION_PATH.test(file.path)),
+    filesOutsideSrc: input.files.filter((file) => !file.path.startsWith("src/")).length,
+  });
+
+  return {
+    version: 1,
+    tool: { name: "shadow", version: VERSION },
+    target:
+      input.pr === undefined
+        ? {
+            mode: "local",
+            headSha: input.target.headSha,
+            baseRef: input.target.baseRef,
+            mergeBase: input.target.mergeBase,
+          }
+        : {
+            mode: "pr",
+            owner: input.pr.owner,
+            repo: input.pr.repo,
+            number: input.pr.number,
+            headSha: input.target.headSha,
+            baseRef: input.target.baseRef,
+            mergeBase: input.target.mergeBase,
+          },
+    generatedAt: new Date().toISOString(),
+    model: input.model,
+    diff: {
+      filesReviewed: input.files.length,
+      filesSkipped: input.skipped.map((file) => ({ path: file.path, reason: file.reason })),
+      truncated: input.truncated.map((file) => ({ ...file })),
+    },
+    summary: {
+      verdict: verdictFor(counts),
+      oneLine: truncate(input.oneLine, 500),
+      effort,
+      counts,
+    },
+    walkthrough: {
+      files: [...input.walkthroughFiles],
+      diagram: input.diagram,
+      risks: [...input.risks],
+      assessment: [...(input.assessment ?? [])],
+    },
+    findings: [...input.findings],
+  };
+}
+
+export function walkthroughFilesFor(files: readonly DiffFile[]): ReviewReport["walkthrough"]["files"] {
+  return files.map((file) => ({
+    path: file.path,
+    purpose: purposeFor(file.path),
+    risk: riskFor(file.path),
+  }));
+}
+
+export function dedupe(findings: readonly Finding[]): Finding[] {
+  const seen = new Set<string>();
+  const unique: Finding[] = [];
+  for (const finding of findings) {
+    if (seen.has(finding.id)) continue;
+    seen.add(finding.id);
+    unique.push(finding);
+  }
+  return unique;
+}
+
+function purposeFor(path: string): string {
+  if (/(?:^|\/)(?:tests?|specs?)(?:\/|$)/.test(path) || /\.(?:test|spec)\.[^.]+$/.test(path)) {
+    return "Test";
+  }
+  if (path.endsWith(".py")) return "Python source";
+  if (/\.(?:[cm]?[jt]sx?)$/.test(path)) return "TypeScript/JavaScript source";
+  if (/\.mdx?$/.test(path)) return "Documentation";
+  if (/\.(?:json|ya?ml|toml|ini)$/.test(path)) return "Configuration";
+  return "Changed file";
+}
+
+function riskFor(path: string): "low" | "medium" | "high" {
+  if (SECURITY_PATH.test(path) || MIGRATION_PATH.test(path)) return "high";
+  if (path.startsWith("src/")) return "medium";
+  return "low";
+}

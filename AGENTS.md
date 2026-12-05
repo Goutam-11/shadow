@@ -38,11 +38,11 @@ every real CLI and skips only when its binary is absent.
 
 | Phase | State |
 | --- | --- |
-| 0 — Skeleton | **done**: package.json, tsconfig, `--version`/`--help` and per-command help, layered config loader (`src/config.ts`), CI, `.review.yml` |
+| 0 — Skeleton | **done**: package.json, tsconfig, `--version`/`--help` and per-command help, layered config loader (`src/config/`, facade `src/config.ts`), CI, `.review.yml` |
 | 0 remaining | — |
-| 1 — Diff + tools | **done**: `src/git.ts` diff/classify/caps, `src/tools.ts` runners + ruff findings, `src/report.ts` md/json, `test/fixtures/seeded-bug` |
+| 1 — Diff + tools | **done**: `src/git/` diff/classify/caps, `src/tools/` runners + ruff findings, `src/report/` md/json, `test/fixtures/seeded-bug` |
 | 2 — Model + walkthrough | **done**: prompt/model/validation/md walkthrough; recorded and live `deepseek-v4.1-flash` runs pass |
-| 3 — GitHub posting | **done**: `src/github.ts` REST writer, `src/action.ts` routing/posting, `review.yml`, check run + status fallback, marker dedupe, delta re-review, suggestion anchors; live on #11 and throwaway #12 |
+| 3 — GitHub posting | **done**: `src/github/` REST writer, `src/action/` routing/posting, `review.yml`, check run + status fallback, marker dedupe, delta re-review, suggestion anchors; live on #11 and throwaway #12 |
 | 4 — Skills + describe | **done**: three embedded `SKILL.md` sources, `shadow skills install`, `describe`, `pr review|describe|ask`; live `describe` run and DSH install |
 | 5 — Hardening | **in progress**: GitHub App identity with a `github-actions[bot]` fallback (D24), inline noise policy, Biome + local Semgrep rules; SARIF, request guard, skip labels and the `v0.1.0` tag remain |
 
@@ -51,7 +51,7 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 ## Non-negotiables
 
 1. **Do not re-decide a `D` row.** Amend it in a PR that edits `docs/PLAN.md` §1 and explains why in the diff.
-2. **Single-writer rule.** `git.ts` is the only module that shells out to `git`; `github.ts` the only one that mutates GitHub; `report.ts` the only serialiser; `model.ts` the only model caller. Everything else consumes typed objects.
+2. **Single-writer rule.** `src/git/` (through the `src/git.ts` facade) is the only code that shells out to `git`; `src/github/` is the only one that mutates GitHub; `src/report/` is the only serialiser; `src/model/` is the only model caller. Everything else consumes typed objects.
 3. **Model output is untrusted input.** Parse it, validate against the schema, and drop any finding whose `path`/`line` is not inside the changed hunks. Never post an unvalidated finding, never execute anything a model returns.
 4. **No new runtime dependency** without a line in the PR body saying why. Dev dependencies need the same justification.
 5. **Never auto-approve a PR, never commit from `fix`.** The bot may pass a check; it may not approve.
@@ -71,20 +71,20 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 
 | Path | Owns | Phase |
 | --- | --- | --- |
-| `src/cli.ts` | argument routing, exit codes | 0–2 |
-| `src/config.ts` | `.review.yml` + user defaults, validation, merge | 0 (done) |
-| `src/version.ts` | shared `VERSION` constant | 0 |
-| `src/git.ts` | merge-base, diff, classification, 500-line caps | 1 (done) |
-| `src/tools.ts` | eslint/biome/tsc, ruff/mypy, semgrep, gitleaks | 1 (done) |
-| `src/report.ts` | `ReviewReport` type, md/json/sarif | 1–2 (done for md/json) |
-| `src/review.ts` | local pipeline coordinator (diff → tools → model → report) | 1–2 (done) |
-| `src/prompt.ts` | system + user prompt, injection defence | 2 (done) |
-| `src/model.ts` | Go client, retry, request accounting | 2 (done, no request guard yet) |
-| `src/github.ts` | reviews, comments, check runs | 3 (done) |
-| `src/action.ts` | event routing + posting orchestration for CI | 3 (done) |
-| `src/describe.ts` | `describe`/`ask` pipeline, untrusted output validation | 4 (done) |
-| `src/skills.ts` | embedded skill sources + `skills install` | 4 (done) |
-| `src/skills/` | three `SKILL.md` sources | 4 (done) |
+| `src/action/` (facade `src/action.ts`) | event routing, PR commands, publish, checks, failures, markers | 3 |
+| `src/cli/` (facade `src/cli.ts`) | argument parsing, help, command handlers | 0–2 |
+| `src/config/` (facade `src/config.ts`) | `.review.yml` schema, defaults, layered merge/validation | 0 |
+| `src/describe/` (facade `src/describe.ts`) | `describe` / `ask` pipeline and output parsing | 4 |
+| `src/git/` (facade `src/git.ts`) | merge-base, diff, refs, classification, caps | 1 |
+| `src/github/` (facade `src/github.ts`) | typed REST client; the only GitHub writer | 3 |
+| `src/model/` (facade `src/model.ts`) | Go client, retry, request accounting | 2 |
+| `src/prompt/` (facade `src/prompt.ts`) | review/describe/ask prompts, diff rendering | 2 |
+| `src/report/` (facade `src/report.ts`) | report types, formulas, md/json/walkthrough serialisers | 1–2 |
+| `src/review/` (facade `src/review.ts`) | review pipeline, model-output parser, report builder, mermaid | 1–2 |
+| `src/tools/` (facade `src/tools.ts`) | tsc/eslint/biome/ruff/mypy/semgrep/gitleaks runners | 1 |
+| `src/skills/` | three `SKILL.md` sources | 4 |
+| `src/skills.ts` | embedded skill sources + `skills install` | 4 |
+| `src/README.md` | source layout, dependency direction and boundary rules | — |
 | `test/fixtures/` | `seeded-bug` and `clean` fixture repos | 1 |
 
 ## Traps worth knowing before you touch code
