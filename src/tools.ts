@@ -132,17 +132,38 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   return { findings, outcomes, notes };
 
   function runTsc(): void {
-    if (!hasPackage) return skip("tsc", "no package.json");
-    if (tsFiles.length === 0) return skip("tsc", "no TypeScript/JavaScript files changed");
+    if (!hasPackage) {
+      skip("tsc", "no package.json");
+      return;
+    }
+    if (tsFiles.length === 0) {
+      skip("tsc", "no TypeScript/JavaScript files changed");
+      return;
+    }
     const command = resolve("tsc", cwd, paths);
-    if (command === undefined) return skip("tsc", `not installed (pinned ${TOOL_PINS.tsc})`);
+    if (command === undefined) {
+      skip("tsc", `not installed (pinned ${TOOL_PINS.tsc})`);
+      return;
+    }
     const pin = pinnedFailure("tsc", command);
-    if (pin !== undefined) return skip("tsc", pin);
+    if (pin !== undefined) {
+      skip("tsc", pin);
+      return;
+    }
 
     const result = runCommand(command, ["--noEmit", "--pretty", "false"], timeoutMs);
-    if (isMissing(result)) return skip("tsc", `not installed (pinned ${TOOL_PINS.tsc})`);
-    if (result.timedOut) return fail("tsc", `timed out after ${Math.round(timeoutMs / 1000)}s`);
-    if (result.status === 0) return record({ name: "tsc", status: "ok", detail: "clean", findings: 0 });
+    if (isMissing(result)) {
+      skip("tsc", `not installed (pinned ${TOOL_PINS.tsc})`);
+      return;
+    }
+    if (result.timedOut) {
+      fail("tsc", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+      return;
+    }
+    if (result.status === 0) {
+      record({ name: "tsc", status: "ok", detail: "clean", findings: 0 });
+      return;
+    }
 
     let count = 0;
     for (const line of `${result.stdout}\n${result.stderr}`.split("\n")) {
@@ -169,23 +190,50 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   }
 
   function runEslint(): void {
-    if (!hasPackage) return skip("eslint", "no package.json");
-    if (!hasEslintConfig(cwd)) return skip("eslint", "no eslint config");
-    if (!isEnabled(config.tools.eslint, true)) return skip("eslint", "disabled by tools.eslint");
+    if (!hasPackage) {
+      skip("eslint", "no package.json");
+      return;
+    }
+    if (!isEnabled(config.tools.eslint, true)) {
+      skip("eslint", "disabled by tools.eslint");
+      return;
+    }
+    if (!hasEslintConfig(cwd)) {
+      skip("eslint", "no eslint config");
+      return;
+    }
     const command = resolve("eslint", cwd, paths);
-    if (command === undefined) return skip("eslint", `not installed (pinned ${TOOL_PINS.eslint})`);
+    if (command === undefined) {
+      skip("eslint", `not installed (pinned ${TOOL_PINS.eslint})`);
+      return;
+    }
     const pin = pinnedFailure("eslint", command);
-    if (pin !== undefined) return skip("eslint", pin);
+    if (pin !== undefined) {
+      skip("eslint", pin);
+      return;
+    }
     const targets = files
       .filter((file) => file.status !== "deleted" && /\.(?:[cm]?[jt]sx?)$/.test(file.path))
       .map((file) => file.path);
-    if (targets.length === 0) return skip("eslint", "no JavaScript/TypeScript files changed");
+    if (targets.length === 0) {
+      skip("eslint", "no JavaScript/TypeScript files changed");
+      return;
+    }
 
     const result = runCommand(command, ["--format", "json", ...targets], timeoutMs);
-    if (isMissing(result)) return skip("eslint", `not installed (pinned ${TOOL_PINS.eslint})`);
-    if (result.timedOut) return fail("eslint", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+    if (isMissing(result)) {
+      skip("eslint", `not installed (pinned ${TOOL_PINS.eslint})`);
+      return;
+    }
+    if (result.timedOut) {
+      fail("eslint", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+      return;
+    }
     const parsed = parseJson(result.stdout);
-    if (!Array.isArray(parsed)) return fail("eslint", firstLine(result.stderr || result.stdout));
+    if (!Array.isArray(parsed)) {
+      fail("eslint", firstLine(result.stderr || result.stdout));
+      return;
+    }
 
     let count = 0;
     for (const entry of parsed) {
@@ -227,22 +275,47 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   }
 
   function runBiome(): void {
-    if (!hasPackage) return skip("biome", "no package.json");
-    if (!hasBiomeConfig(cwd)) return skip("biome", "no biome config");
-    if (!isEnabled(config.tools.biome, true)) return skip("biome", "disabled by tools.biome");
+    if (!hasPackage) {
+      skip("biome", "no package.json");
+      return;
+    }
+    if (!isEnabled(config.tools.biome, true)) {
+      skip("biome", "disabled by tools.biome");
+      return;
+    }
+    if (!hasBiomeConfig(cwd)) {
+      skip("biome", "no biome config");
+      return;
+    }
     const command = resolve("biome", cwd, paths);
-    if (command === undefined) return skip("biome", `not installed (pinned ${TOOL_PINS.biome})`);
+    if (command === undefined) {
+      skip("biome", `not installed (pinned ${TOOL_PINS.biome})`);
+      return;
+    }
     const pin = pinnedFailure("biome", command);
-    if (pin !== undefined) return skip("biome", pin);
+    if (pin !== undefined) {
+      skip("biome", pin);
+      return;
+    }
     const targets = tsFiles.map((file) => file.path);
-    if (targets.length === 0) return skip("biome", "no JavaScript/TypeScript files changed");
+    if (targets.length === 0) {
+      skip("biome", "no JavaScript/TypeScript files changed");
+      return;
+    }
 
     const result = runCommand(command, ["check", "--reporter=json", ...targets], timeoutMs);
-    if (isMissing(result)) return skip("biome", `not installed (pinned ${TOOL_PINS.biome})`);
-    if (result.timedOut) return fail("biome", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+    if (isMissing(result)) {
+      skip("biome", `not installed (pinned ${TOOL_PINS.biome})`);
+      return;
+    }
+    if (result.timedOut) {
+      fail("biome", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+      return;
+    }
     const parsed = parseJson(result.stdout);
     if (!isRecord(parsed) || !Array.isArray(parsed.diagnostics)) {
-      return fail("biome", firstLine(result.stderr || result.stdout));
+      fail("biome", firstLine(result.stderr || result.stdout));
+      return;
     }
 
     let count = 0;
@@ -299,24 +372,43 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   }
 
   function runRuff(): void {
-    if (pythonFiles.length === 0) return skip("ruff", "no Python files changed");
+    if (pythonFiles.length === 0) {
+      skip("ruff", "no Python files changed");
+      return;
+    }
     if (!isEnabled(config.tools.ruff, hasPyproject)) {
-      return skip("ruff", hasPyproject ? "disabled by tools.ruff" : "no pyproject.toml");
+      skip("ruff", hasPyproject ? "disabled by tools.ruff" : "no pyproject.toml");
+      return;
     }
     const command = resolve("ruff", cwd, paths);
-    if (command === undefined) return skip("ruff", `not installed (pinned ${TOOL_PINS.ruff})`);
+    if (command === undefined) {
+      skip("ruff", `not installed (pinned ${TOOL_PINS.ruff})`);
+      return;
+    }
     const pin = pinnedFailure("ruff", command);
-    if (pin !== undefined) return skip("ruff", pin);
+    if (pin !== undefined) {
+      skip("ruff", pin);
+      return;
+    }
 
     const result = runCommand(
       command,
       ["check", "--no-cache", "--output-format", "json", ...pythonFiles.map((file) => file.path)],
       timeoutMs,
     );
-    if (isMissing(result)) return skip("ruff", `not installed (pinned ${TOOL_PINS.ruff})`);
-    if (result.timedOut) return fail("ruff", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+    if (isMissing(result)) {
+      skip("ruff", `not installed (pinned ${TOOL_PINS.ruff})`);
+      return;
+    }
+    if (result.timedOut) {
+      fail("ruff", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+      return;
+    }
     const parsed = parseJson(result.stdout);
-    if (!Array.isArray(parsed)) return fail("ruff", firstLine(result.stderr || result.stdout));
+    if (!Array.isArray(parsed)) {
+      fail("ruff", firstLine(result.stderr || result.stdout));
+      return;
+    }
 
     let count = 0;
     for (const diagnostic of parsed) {
@@ -354,22 +446,38 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   }
 
   function runMypy(): void {
-    if (pythonFiles.length === 0) return skip("mypy", "no Python files changed");
+    if (pythonFiles.length === 0) {
+      skip("mypy", "no Python files changed");
+      return;
+    }
     if (!isEnabled(config.tools.mypy, hasPyproject)) {
-      return skip("mypy", hasPyproject ? "disabled by tools.mypy" : "no pyproject.toml");
+      skip("mypy", hasPyproject ? "disabled by tools.mypy" : "no pyproject.toml");
+      return;
     }
     const command = resolve("mypy", cwd, paths);
-    if (command === undefined) return skip("mypy", `not installed (pinned ${TOOL_PINS.mypy})`);
+    if (command === undefined) {
+      skip("mypy", `not installed (pinned ${TOOL_PINS.mypy})`);
+      return;
+    }
     const pin = pinnedFailure("mypy", command);
-    if (pin !== undefined) return skip("mypy", pin);
+    if (pin !== undefined) {
+      skip("mypy", pin);
+      return;
+    }
 
     const result = runCommand(
       command,
       ["--no-error-summary", "--show-column-numbers", ...pythonFiles.map((file) => file.path)],
       timeoutMs,
     );
-    if (isMissing(result)) return skip("mypy", `not installed (pinned ${TOOL_PINS.mypy})`);
-    if (result.timedOut) return fail("mypy", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+    if (isMissing(result)) {
+      skip("mypy", `not installed (pinned ${TOOL_PINS.mypy})`);
+      return;
+    }
+    if (result.timedOut) {
+      fail("mypy", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+      return;
+    }
 
     let count = 0;
     for (const line of `${result.stdout}\n${result.stderr}`.split("\n")) {
@@ -396,30 +504,50 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   }
 
   function runSemgrep(): void {
-    if (!isEnabled(config.tools.semgrep, true)) return skip("semgrep", "disabled by tools.semgrep");
+    if (!isEnabled(config.tools.semgrep, true)) {
+      skip("semgrep", "disabled by tools.semgrep");
+      return;
+    }
     const command = resolve("semgrep", cwd, paths);
-    if (command === undefined) return skip("semgrep", `not installed (pinned ${TOOL_PINS.semgrep})`);
+    if (command === undefined) {
+      skip("semgrep", `not installed (pinned ${TOOL_PINS.semgrep})`);
+      return;
+    }
     const pin = pinnedFailure("semgrep", command);
-    if (pin !== undefined) return skip("semgrep", pin);
+    if (pin !== undefined) {
+      skip("semgrep", pin);
+      return;
+    }
     const ruleConfig = [".semgrep.yml", ".semgrep.yaml", "semgrep.yml", "semgrep.yaml"].find((name) =>
       existsSync(join(cwd, name)),
     );
     if (ruleConfig === undefined) {
-      return skip("semgrep", "no local rule config; network rules disabled");
+      skip("semgrep", "no local rule config; network rules disabled");
+      return;
     }
     const targets = files.filter((file) => file.status !== "deleted").map((file) => file.path);
-    if (targets.length === 0) return skip("semgrep", "no files changed");
+    if (targets.length === 0) {
+      skip("semgrep", "no files changed");
+      return;
+    }
 
     const result = runCommand(
       command,
       ["scan", "--quiet", "--json", "--metrics=off", "--disable-version-check", "--config", ruleConfig, ...targets],
       timeoutMs,
     );
-    if (isMissing(result)) return skip("semgrep", `not installed (pinned ${TOOL_PINS.semgrep})`);
-    if (result.timedOut) return fail("semgrep", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+    if (isMissing(result)) {
+      skip("semgrep", `not installed (pinned ${TOOL_PINS.semgrep})`);
+      return;
+    }
+    if (result.timedOut) {
+      fail("semgrep", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+      return;
+    }
     const parsed = parseJson(result.stdout);
     if (!isRecord(parsed) || !Array.isArray(parsed.results)) {
-      return fail("semgrep", firstLine(result.stderr || result.stdout));
+      fail("semgrep", firstLine(result.stderr || result.stdout));
+      return;
     }
 
     let count = 0;
@@ -461,12 +589,19 @@ export function runTools(options: RunToolsOptions): ToolsResult {
 
   function runGitleaks(): void {
     if (!isEnabled(config.tools.gitleaks, true)) {
-      return skip("gitleaks", "disabled by tools.gitleaks");
+      skip("gitleaks", "disabled by tools.gitleaks");
+      return;
     }
     const command = resolve("gitleaks", cwd, paths);
-    if (command === undefined) return skip("gitleaks", `not installed (pinned ${TOOL_PINS.gitleaks})`);
+    if (command === undefined) {
+      skip("gitleaks", `not installed (pinned ${TOOL_PINS.gitleaks})`);
+      return;
+    }
     const pin = pinnedFailure("gitleaks", command);
-    if (pin !== undefined) return skip("gitleaks", pin);
+    if (pin !== undefined) {
+      skip("gitleaks", pin);
+      return;
+    }
 
     const result = runCommand(
       command,
@@ -485,10 +620,19 @@ export function runTools(options: RunToolsOptions): ToolsResult {
       ],
       timeoutMs,
     );
-    if (isMissing(result)) return skip("gitleaks", `not installed (pinned ${TOOL_PINS.gitleaks})`);
-    if (result.timedOut) return fail("gitleaks", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+    if (isMissing(result)) {
+      skip("gitleaks", `not installed (pinned ${TOOL_PINS.gitleaks})`);
+      return;
+    }
+    if (result.timedOut) {
+      fail("gitleaks", `timed out after ${Math.round(timeoutMs / 1000)}s`);
+      return;
+    }
     const parsed = parseJsonLoose(result.stdout);
-    if (!Array.isArray(parsed)) return fail("gitleaks", firstLine(result.stderr || result.stdout));
+    if (!Array.isArray(parsed)) {
+      fail("gitleaks", firstLine(result.stderr || result.stdout));
+      return;
+    }
 
     let count = 0;
     for (const leak of parsed) {

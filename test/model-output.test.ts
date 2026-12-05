@@ -6,6 +6,13 @@ import {
   sanitiseDiagram,
 } from "../src/review.ts";
 
+/** Narrow an indexed access without a non-null assertion. */
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`missing item at ${index}`);
+  return item;
+}
+
 const file: DiffFile = {
   path: "src/a.ts",
   status: "modified",
@@ -62,8 +69,8 @@ describe("model output validation", () => {
   test("drops a finding outside the changed hunks", () => {
     const raw = JSON.parse(body()) as Record<string, unknown>;
     const findings = raw.findings as Array<Record<string, unknown>>;
-    findings[0]!.line = 5;
-    findings[0]!.startLine = 5;
+    at(findings, 0).line = 5;
+    at(findings, 0).startLine = 5;
 
     const parsed = parseModelReview(JSON.stringify(raw), [file], 20);
 
@@ -93,7 +100,7 @@ describe("model output validation", () => {
   test("omits an overlong suggestion but keeps the finding", () => {
     const raw = JSON.parse(body()) as Record<string, unknown>;
     const findings = raw.findings as Array<Record<string, unknown>>;
-    const suggestion = findings[0]!.suggestion as Record<string, unknown>;
+    const suggestion = at(findings, 0).suggestion as Record<string, unknown>;
     suggestion.replacement = Array.from({ length: 13 }, (_, index) => `line ${index}`).join("\n");
 
     const parsed = parseModelReview(JSON.stringify(raw), [file], 20);

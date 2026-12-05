@@ -72,6 +72,19 @@ afterEach(() => {
 });
 
 describe("runTools", () => {
+  test("an explicitly disabled tool reports disabled, not a missing config", () => {
+    const root = scratch();
+    write(root, "package.json", '{"name":"fixture"}\n');
+    const config = loadConfig({ cwd: root, home: join(root, "home") }).config;
+    config.tools.eslint = "off";
+
+    const result = runTools({ cwd: root, files: [], config });
+
+    const eslint = result.outcomes.find((item) => item.name === "eslint");
+    expect(eslint?.status).toBe("skipped");
+    expect(eslint?.detail).toBe("disabled by tools.eslint");
+  });
+
   gitleaksTest("a tool match outside the diff is not counted as a finding", () => {
     const gitleaks = gitleaksPath;
     if (gitleaks === undefined) return;

@@ -119,6 +119,6 @@ describe("mermaid labels", () => {
   test("sanitiseDiagram rejects an empty or non-diagram value", () => {
     expect(sanitiseDiagram("")).toBeUndefined();
     expect(sanitiseDiagram("This is not a diagram")).toBeUndefined();
-    expect(sanitiseDiagram("```mermaid\n" + broken + "\n```")).toContain('A["add(left, right)"]');
+    expect(sanitiseDiagram(`\`\`\`mermaid\n${broken}\n\`\`\``)).toContain('A["add(left, right)"]');
   });
 });

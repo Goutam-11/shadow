@@ -8,7 +8,7 @@
 
 import { postLocalReview } from "./action.ts";
 import { ConfigError, formatConfigCheck, loadConfig, type ShadowConfig } from "./config.ts";
-import { DescribeOutputError, askLocal, describeLocal } from "./describe.ts";
+import { askLocal, describeLocal } from "./describe.ts";
 import { GitError, currentBranch, readHead, readRemote } from "./git.ts";
 import { createGitHubClient, type GitHubClient } from "./github.ts";
 import { ModelError, createOpenCodeClient, type ModelClient } from "./model.ts";
@@ -229,7 +229,7 @@ async function runReview(args: readonly string[], options: CliOptions): Promise<
     return { code: 2, out: `review takes no positional arguments: ${arg}\n\n${REVIEW_HELP}` };
   }
 
-  let config;
+  let config: ShadowConfig;
   try {
     config = loadConfig(options).config;
   } catch (error) {
