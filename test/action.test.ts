@@ -386,9 +386,38 @@ describe("phase 3 — inline chunking and 422 recovery (issue #5)", () => {
       line: 28,
       startLine: 28,
       title: "Second finding",
-      suggestion: undefined,
+      suggestion: { startLine: 28, line: 28, replacement: "  // Second finding." },
     }),
   ];
+
+  function candidate(index: number): Record<string, unknown> {
+    // The fixture's changed hunk in src/install.ts is lines 28–44.
+    const line = 28 + (index % 17);
+    return modelFinding({
+      rule: `logic/candidate-${index}`,
+      severity: "major",
+      line,
+      startLine: line,
+      title: `Candidate ${index}`,
+      body: "candidate body",
+      suggestion: { startLine: line, line, replacement: "  await bake(name);" },
+    });
+  }
+
+  function proseFinding(
+    severity: "major" | "minor" | "nit",
+    title: string,
+  ): Record<string, unknown> {
+    return modelFinding({
+      rule: `style/${title.toLowerCase().replace(/\s+/g, "-")}`,
+      severity,
+      line: 28,
+      startLine: 28,
+      title,
+      body: "prose only",
+      suggestion: undefined,
+    });
+  }
 
   test("a 422 batch falls back to one comment at a time without duplicates", async () => {
     const repo = createCommittedFixtureRepo();
@@ -460,7 +489,7 @@ describe("phase 3 — inline chunking and 422 recovery (issue #5)", () => {
       line: 28,
       startLine: 28,
       title: "Second finding",
-      suggestion: undefined,
+      suggestion: { startLine: 28, line: 28, replacement: "  // Second finding." },
     });
     const fake = new FakeGitHub({
       pr,
@@ -492,7 +521,7 @@ describe("phase 3 — inline chunking and 422 recovery (issue #5)", () => {
       line: 28,
       startLine: 28,
       title: "Second finding",
-      suggestion: undefined,
+      suggestion: { startLine: 28, line: 28, replacement: "  // Second finding." },
     });
 
     const result = await runFixture({
@@ -510,6 +539,111 @@ describe("phase 3 — inline chunking and 422 recovery (issue #5)", () => {
     expect(walkthrough).toContain("more finding");
     expect(walkthrough).toContain("Second finding");
     expect(fake.checkRuns[0]?.conclusion).toBe("success");
+  });
+
+  test("seven inline candidates with the default cap yield five inline and the rest collapsed", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const candidates = Array.from({ length: 7 }, (_, index) => candidate(index));
+    const minor = proseFinding("minor", "A minor finding");
+    const nit = proseFinding("nit", "A nit finding");
+
+    await runFixture({
+      repo,
+      pr,
+      fake,
+      model: recordedClient(modelBody([...candidates, minor, nit])),
+    });
+
+    expect(fake.reviewCalls).toHaveLength(1);
+    expect(fake.reviewCalls[0]).toHaveLength(5);
+    expect(fake.reviewComments).toHaveLength(5);
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("4 more findings (not posted inline)");
+    for (const title of ["Candidate 5", "Candidate 6", "A minor finding", "A nit finding"]) {
+      expect(walkthrough).toContain(title);
+    }
+    for (const title of ["Candidate 0", "Candidate 4"]) {
+      expect(walkthrough).not.toContain(title);
+    }
+    // Collapsing an inline comment never hides it from the check run.
+    expect(fake.annotationCounts().reduce((sum, count) => sum + count, 0)).toBe(9);
+  });
+
+  test("a minor or nit never gets an inline review", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+
+    await runFixture({
+      repo,
+      pr,
+      fake,
+      model: recordedClient(
+        modelBody([proseFinding("minor", "A minor finding"), proseFinding("nit", "A nit finding")]),
+      ),
+    });
+
+    expect(fake.reviewCalls).toHaveLength(0);
+    expect(fake.reviewComments).toHaveLength(0);
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("2 more findings (not posted inline)");
+    expect(walkthrough).toContain("A minor finding");
+    expect(walkthrough).toContain("A nit finding");
+  });
+
+  test("a major without a committable suggestion goes to the walkthrough", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const blocker = modelFinding({
+      rule: "logic/blocking",
+      title: "A blocker",
+    });
+
+    await runFixture({
+      repo,
+      pr,
+      fake,
+      model: recordedClient(modelBody([proseFinding("major", "A prose major"), blocker])),
+    });
+
+    expect(fake.reviewCalls).toHaveLength(1);
+    expect(fake.reviewCalls[0]).toHaveLength(1);
+    expect(fake.reviewComments).toHaveLength(1);
+    expect(fake.reviewComments[0]?.body).toContain("A blocker");
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("1 more finding (not posted inline)");
+    expect(walkthrough).toContain("A prose major");
+  });
+
+  test("a repo asking for more than 20 inline comments is clamped to the hard cap", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const config = fixtureConfig(repo.root);
+    config.budget.maxInlineComments = 50;
+    const candidates = Array.from({ length: 21 }, (_, index) => candidate(index));
+
+    await runFixture({
+      repo,
+      pr,
+      fake,
+      config,
+      model: recordedClient(modelBody(candidates)),
+    });
+
+    expect(fake.reviewCalls).toHaveLength(1);
+    expect(fake.reviewCalls[0]).toHaveLength(20);
+    expect(fake.reviewComments).toHaveLength(20);
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("1 more finding (not posted inline)");
+    expect(walkthrough).toContain("Candidate 16");
   });
 
   test("decideConclusion fails the check when every attempted inline comment failed", () => {
@@ -586,7 +720,7 @@ describe("phase 3 — check runs and failure comments (issue #6)", () => {
       line: 28,
       startLine: 28,
       title: "Second finding",
-      suggestion: undefined,
+      suggestion: { startLine: 28, line: 28, replacement: "  // Second finding." },
     });
     const fake = new FakeGitHub({
       pr,

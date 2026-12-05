@@ -44,7 +44,7 @@ import {
  * *what* to write, never *how* to call the API.
  */
 
-/** PLAN M5/§6: config-capped at 20, and never more than 30 per request. */
+/** PLAN M5/§6: default 5, config may raise it to this hard cap. */
 export const MAX_INLINE_COMMENTS = 20;
 const MAX_COMMENTS_PER_REQUEST = 30;
 
@@ -546,8 +546,17 @@ export async function publishReview(input: PublishInput): Promise<PublishOutcome
     0,
     Math.min(input.config.budget.maxInlineComments, MAX_INLINE_COMMENTS),
   );
-  const inlineFindings = input.report.findings.slice(0, inlineCap);
-  const extraFindings = input.report.findings.slice(inlineCap);
+  // PLAN §6: inline is for blockers and for majors that can be applied as a
+  // suggestion. Everything else (minors, nits, prose-only majors) is noise on
+  // the diff and belongs in the walkthrough's collapsed findings section.
+  const candidates = input.report.findings.filter(
+    (finding) =>
+      finding.severity === "blocker" ||
+      (finding.severity === "major" && finding.suggestion !== undefined),
+  );
+  const inlineFindings = candidates.slice(0, inlineCap);
+  const inlineIds = new Set(inlineFindings.map((finding) => finding.id));
+  const extraFindings = input.report.findings.filter((finding) => !inlineIds.has(finding.id));
 
   const postedIds = new Set(
     input.reviewComments

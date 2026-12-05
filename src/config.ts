@@ -90,7 +90,8 @@ const DEFAULT_CONFIG: ShadowConfig = {
   },
   budget: {
     maxRequestsPerHour: 40,
-    maxInlineComments: 20,
+    // PLAN §6/M5: inline noise budget; the posting layer clamps it to 20.
+    maxInlineComments: 5,
   },
 };
 

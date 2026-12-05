@@ -50,7 +50,7 @@ describe("loadConfig", () => {
     expect(loaded.config.model).toBe("deepseek-v4.1-flash");
     expect(loaded.config.review.skipDrafts).toBe(true);
     expect(loaded.config.tools.semgrep).toBe("on");
-    expect(loaded.config.budget.maxInlineComments).toBe(20);
+    expect(loaded.config.budget.maxInlineComments).toBe(5);
     expect(sourceOf(loaded, ["model"])).toBe("default");
   });
 
