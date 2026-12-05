@@ -1,6 +1,6 @@
 # shadow's own review config. Also the reference example for other repos.
 version: 1
-model: kimi-k3
+model: deepseek-v4.1-flash
 review:
   skipDrafts: true
   instructions: |

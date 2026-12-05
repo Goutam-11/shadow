@@ -72,7 +72,7 @@ const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const DEFAULT_CONFIG: ShadowConfig = {
   version: 1,
-  model: "kimi-k3",
+  model: "deepseek-v4.1-flash",
   review: {
     skipDrafts: true,
     instructions: "",

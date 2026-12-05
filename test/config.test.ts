@@ -47,7 +47,7 @@ describe("loadConfig", () => {
     expect(loaded.files.repo.found).toBe(false);
     expect(loaded.files.user.found).toBe(false);
     expect(loaded.config.version).toBe(1);
-    expect(loaded.config.model).toBe("kimi-k3");
+    expect(loaded.config.model).toBe("deepseek-v4.1-flash");
     expect(loaded.config.review.skipDrafts).toBe(true);
     expect(loaded.config.tools.semgrep).toBe("on");
     expect(loaded.config.budget.maxInlineComments).toBe(20);
@@ -127,7 +127,7 @@ describe("loadConfig", () => {
 
   test("an unknown top-level key is an error that names the key", () => {
     const env = scratch();
-    repoFile(env, "modl: kimi-k3\n");
+    repoFile(env, "modl: deepseek-v4.1-flash\n");
 
     expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(ConfigError);
     expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/"modl"/);

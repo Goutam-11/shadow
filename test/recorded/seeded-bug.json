@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded-seeded-bug",
+  "object": "chat.completion",
+  "created": 1764979200,
+  "model": "deepseek-v4.1-flash",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"summary\":{\"oneLine\":\"Write the manifest before bake() reads it; the first install after a version bump bakes the previous manifest.\"},\"walkthrough\":{\"files\":[{\"path\":\"src/install.ts\",\"purpose\":\"Copies plugin files and writes the manifest\",\"risk\":\"high\"},{\"path\":\"src/bake.ts\",\"purpose\":\"Reads the manifest and bakes plugin assets\",\"risk\":\"medium\"},{\"path\":\"src/bake.py\",\"purpose\":\"Bakes Python plugin assets\",\"risk\":\"low\"}],\"diagram\":\"sequenceDiagram\\n  Client->>Installer: install(pkg)\\n  Installer->>Bake: bake(pkg)\\n  Bake->>Manifest: read()\\n  Installer->>Manifest: write()\\n  Note over Bake,Manifest: bake read the previous manifest\",\"risks\":[\"Install order changed for every package, not just new ones\"]},\"findings\":[{\"rule\":\"logic/ordering\",\"severity\":\"blocker\",\"category\":\"bug\",\"path\":\"src/install.ts\",\"line\":42,\"startLine\":42,\"side\":\"RIGHT\",\"title\":\"Manifest is written after bake() reads it\",\"body\":\"`bake()` reads the manifest inside `src/bake.ts`, but this write runs after the call at line 42. The first install after a version bump bakes the previous manifest. Move `writeManifest(name, options.version)` above `bake(name)`.\",\"evidence\":\"model: cross-file read of src/bake.ts\",\"suggestion\":{\"startLine\":42,\"line\":45,\"replacement\":\"  // Persist the manifest before baking. bake() reads this file.\\n  await writeManifest(name, options.version);\\n\\n  // Bake the assets from the manifest that was just written.\\n  await bake(name);\"},\"confidence\":\"high\"}]}"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 48213,
+    "completion_tokens": 3120,
+    "total_tokens": 51333
+  }
+}

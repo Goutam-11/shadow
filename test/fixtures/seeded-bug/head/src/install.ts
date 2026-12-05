@@ -39,7 +39,7 @@ export async function install(options: InstallOptions): Promise<void> {
   // The cache is not in place yet.
   //
   // Bake from the manifest.
-  await bake(name);
+  await bake(name); // reads the manifest before it is persisted
 
   // Persist the manifest after baking.
   await writeManifest(name, options.version);

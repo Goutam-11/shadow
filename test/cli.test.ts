@@ -8,14 +8,14 @@ const pkg = JSON.parse(
   readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"),
 ) as { version: string };
 
-function withScratch(fn: (cwd: string, home: string) => void): void {
+async function withScratch(fn: (cwd: string, home: string) => Promise<void> | void): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "shadow-cli-"));
   const cwd = join(root, "repo");
   const home = join(root, "home");
   mkdirSync(cwd, { recursive: true });
   mkdirSync(home, { recursive: true });
   try {
-    fn(cwd, home);
+    await fn(cwd, home);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -26,40 +26,40 @@ describe("shadow cli", () => {
     expect(VERSION).toBe(pkg.version);
   });
 
-  test("--version prints the version and exits 0", () => {
-    expect(run(["--version"])).toEqual({ code: 0, out: VERSION });
+  test("--version prints the version and exits 0", async () => {
+    expect(await run(["--version"])).toEqual({ code: 0, out: VERSION });
   });
 
-  test("--help prints usage and exits 0", () => {
-    const result = run(["--help"]);
+  test("--help prints usage and exits 0", async () => {
+    const result = await run(["--help"]);
     expect(result.code).toBe(0);
     expect(result.out).toContain("Usage: shadow <command>");
     expect(result.out).toContain("Exit codes:");
     expect(result.out).toContain("config");
   });
 
-  test("no arguments is bad usage", () => {
-    const result = run([]);
+  test("no arguments is bad usage", async () => {
+    const result = await run([]);
     expect(result.code).toBe(2);
     expect(result.out).toContain("Usage: shadow <command>");
   });
 
-  test("unknown command exits 2 and names it", () => {
-    const result = run(["frobnicate"]);
+  test("unknown command exits 2 and names it", async () => {
+    const result = await run(["frobnicate"]);
     expect(result.code).toBe(2);
     expect(result.out).toContain("unknown command: frobnicate");
   });
 
-  test("planned commands exit 2 pointing at the plan", () => {
+  test("planned commands exit 2 pointing at the plan", async () => {
     for (const command of ["describe", "pr", "fix", "skills"]) {
-      const result = run([command]);
+      const result = await run([command]);
       expect(result.code).toBe(2);
       expect(result.out).toContain("docs/PLAN.md §9");
     }
   });
 
-  test("review --help exits 0 and lists every review flag", () => {
-    const result = run(["review", "--help"]);
+  test("review --help exits 0 and lists every review flag", async () => {
+    const result = await run(["review", "--help"]);
     expect(result.code).toBe(0);
     expect(result.out).toContain("shadow review");
     for (const flag of ["--format", "--staged", "--branch", "--post", "--suppress", "--help"]) {
@@ -67,20 +67,20 @@ describe("shadow cli", () => {
     }
   });
 
-  test("per-command help documents each command's flags", () => {
-    expect(run(["describe", "--help"]).out).toContain("--post");
-    expect(run(["pr", "--help"]).out).toContain("--format");
-    expect(run(["fix", "--help"]).out).toContain("--from");
-    expect(run(["fix", "--help"]).out).toContain("--dry-run");
-    expect(run(["skills", "--help"]).out).toContain("--target");
-    expect(run(["config", "--help"]).out).toContain("config check");
+  test("per-command help documents each command's flags", async () => {
+    expect((await run(["describe", "--help"])).out).toContain("--post");
+    expect((await run(["pr", "--help"])).out).toContain("--format");
+    expect((await run(["fix", "--help"])).out).toContain("--from");
+    expect((await run(["fix", "--help"])).out).toContain("--dry-run");
+    expect((await run(["skills", "--help"])).out).toContain("--target");
+    expect((await run(["config", "--help"])).out).toContain("config check");
   });
 
-  test("config check prints the resolved config and the source of each value", () => {
-    withScratch((cwd, home) => {
+  test("config check prints the resolved config and the source of each value", async () => {
+    await withScratch(async (cwd, home) => {
       writeFileSync(join(cwd, ".review.yml"), "model: repo-model\nbudget:\n  maxInlineComments: 5\n");
 
-      const result = run(["config", "check"], { cwd, home });
+      const result = await run(["config", "check"], { cwd, home });
 
       expect(result.code).toBe(0);
       expect(result.out).toContain('"model": "repo-model"');
@@ -90,22 +90,22 @@ describe("shadow cli", () => {
     });
   });
 
-  test("config check exits 2 and names an unknown top-level key", () => {
-    withScratch((cwd, home) => {
-      writeFileSync(join(cwd, ".review.yml"), "modl: kimi-k3\n");
+  test("config check exits 2 and names an unknown top-level key", async () => {
+    await withScratch(async (cwd, home) => {
+      writeFileSync(join(cwd, ".review.yml"), "modl: deepseek-v4.1-flash\n");
 
-      const result = run(["config", "check"], { cwd, home });
+      const result = await run(["config", "check"], { cwd, home });
 
       expect(result.code).toBe(2);
       expect(result.out).toContain("modl");
     });
   });
 
-  test("review exits 2 on invalid config before touching git", () => {
-    withScratch((cwd, home) => {
-      writeFileSync(join(cwd, ".review.yml"), "modl: kimi-k3\n");
+  test("review exits 2 on invalid config before touching git", async () => {
+    await withScratch(async (cwd, home) => {
+      writeFileSync(join(cwd, ".review.yml"), "modl: deepseek-v4.1-flash\n");
 
-      const result = run(["review"], { cwd, home });
+      const result = await run(["review"], { cwd, home });
 
       expect(result.code).toBe(2);
       expect(result.out).toContain("modl");

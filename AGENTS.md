@@ -20,7 +20,8 @@ bunx tsc --noEmit           # typecheck; CI runs this
 bun run build               # compiled single-file binary -> dist/shadow
 bun src/cli.ts --version    # 0.1.0 — the fresh-checkout check
 bun src/cli.ts config check # resolved config + the source of each value
-bun src/cli.ts review --format json  # local diff -> report (no model)
+OPENCODE_API_KEY=... bun src/cli.ts review  # live local diff -> model report
+SHADOW_LIVE=1 OPENCODE_API_KEY=... bun test test/live.test.ts  # opt-in live check
 ```
 
 `bun run check` runs typecheck and tests together. CI installs the pinned
@@ -35,12 +36,12 @@ every real CLI and skips only when its binary is absent.
 | 0 — Skeleton | **done**: package.json, tsconfig, `--version`/`--help` and per-command help, layered config loader (`src/config.ts`), CI, `.review.yml` |
 | 0 remaining | — |
 | 1 — Diff + tools | **done**: `src/git.ts` diff/classify/caps, `src/tools.ts` runners + ruff findings, `src/report.ts` md/json, `test/fixtures/seeded-bug` |
-| 2 — Model + walkthrough | not started |
+| 2 — Model + walkthrough | **done**: prompt/model/validation/md walkthrough; recorded and live `deepseek-v4.1-flash` runs pass |
 | 3 — GitHub posting | not started |
 | 4 — Skills + describe | not started |
 | 5 — Hardening | not started |
 
-No `OPENCODE_API_KEY` is configured. It is not needed until phase 2, and must never be committed.
+A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be committed. CI uses the recorded response and does not need the key.
 
 ## Non-negotiables
 
@@ -65,15 +66,15 @@ No `OPENCODE_API_KEY` is configured. It is not needed until phase 2, and must ne
 
 | Path | Owns | Phase |
 | --- | --- | --- |
-| `src/cli.ts` | argument routing, exit codes | 0–1 |
+| `src/cli.ts` | argument routing, exit codes | 0–2 |
 | `src/config.ts` | `.review.yml` + user defaults, validation, merge | 0 (done) |
 | `src/version.ts` | shared `VERSION` constant | 0 |
 | `src/git.ts` | merge-base, diff, classification, 500-line caps | 1 (done) |
 | `src/tools.ts` | eslint/biome/tsc, ruff/mypy, semgrep, gitleaks | 1 (done) |
-| `src/report.ts` | `ReviewReport` type, md/json/sarif | 1 (done for md/json) |
-| `src/review.ts` | local pipeline coordinator (diff → tools → report) | 1 (done) |
-| `src/prompt.ts` | system + user prompt, injection defence | 2 |
-| `src/model.ts` | Go client, retry, request accounting | 2 |
+| `src/report.ts` | `ReviewReport` type, md/json/sarif | 1–2 (done for md/json) |
+| `src/review.ts` | local pipeline coordinator (diff → tools → model → report) | 1–2 (done) |
+| `src/prompt.ts` | system + user prompt, injection defence | 2 (done) |
+| `src/model.ts` | Go client, retry, request accounting | 2 (done, no request guard yet) |
 | `src/github.ts` | reviews, comments, check runs | 3 |
 | `src/action.ts` | event routing for CI | 3 |
 | `src/skills/` | three `SKILL.md` sources | 4 |
@@ -82,7 +83,7 @@ No `OPENCODE_API_KEY` is configured. It is not needed until phase 2, and must ne
 ## Traps worth knowing before you touch code
 
 - `~/personal-projects/Shadow` (capital S) is an Obsidian vault and sits next to this repo. Fine on btrfs, broken on any case-insensitive filesystem — never clone this repo onto one.
-- The Go API has no vendor SDK. Use `fetch`; do not add an SDK dependency for it.
+- The Go API has no vendor SDK. Use `fetch`; do not add an SDK dependency for it. Chat requests must send `x-opencode-session` (one stable id per conversation) and a self-identifying `user-agent`; the API returns `400 MissingSessionID` without them.
 - `response_format: json_object` is assumed, not verified per model (M3). Fall back to extracting the first fenced JSON block.
 - Check runs need `checks: write`; fall back to a commit status if the workflow lacks it (M4).
 - GitHub Free includes $12/month of Actions compute on private repos; public repos are free. A review must fit in a few minutes.

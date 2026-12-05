@@ -11,7 +11,7 @@ export type Category = "bug" | "security" | "perf" | "maintainability" | "style"
 export type Confidence = "high" | "medium" | "low";
 
 export interface Finding {
-  /** sha1(`${path}:${line}:${rule}:${normalise(title)}`).slice(0, 8) */
+  /** sha1(`${path}:${rule}:${normalise(title)}`).slice(0, 8); line is mutable metadata. */
   id: string;
   rule: string;
   severity: Severity;
@@ -80,9 +80,9 @@ export interface EffortInput {
 
 const SEVERITY_ORDER: readonly Severity[] = ["blocker", "major", "minor", "nit"];
 
-export function findingId(path: string, line: number, rule: string, title: string): string {
+export function findingId(path: string, rule: string, title: string): string {
   return createHash("sha1")
-    .update(`${path}:${line}:${rule}:${normaliseTitle(title)}`)
+    .update(`${path}:${rule}:${normaliseTitle(title)}`)
     .digest("hex")
     .slice(0, 8);
 }
