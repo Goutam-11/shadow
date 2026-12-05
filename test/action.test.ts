@@ -22,7 +22,7 @@ import type {
   ReviewComment,
 } from "../src/github.ts";
 import { createOpenCodeClient, ModelError, type ModelClient } from "../src/model.ts";
-import { buildUserPrompt, type PriorFindingSummary } from "../src/prompt.ts";
+import { buildUserPrompt } from "../src/prompt.ts";
 import type { DiffFile } from "../src/git.ts";
 import {
   findingId,

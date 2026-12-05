@@ -1,0 +1,53 @@
+rules:
+  - id: shadow.no-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      `eval` executes an arbitrary string as code. Parse the input or dispatch
+      through an explicit table instead.
+    patterns:
+      - pattern: eval(...)
+    metadata:
+      category: security
+      confidence: HIGH
+
+  - id: shadow.no-new-function
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      `new Function` compiles a string into executable code. Use a fixed
+      function or a parser instead.
+    patterns:
+      - pattern: new Function(...)
+    metadata:
+      category: security
+      confidence: HIGH
+
+  - id: shadow.no-shell-true
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      `shell: true` lets shell metacharacters run. Pass an argv array and leave
+      the shell off.
+    patterns:
+      - pattern-either:
+          - pattern: 'spawn($CMD, $ARGS, {..., shell: true, ...})'
+          - pattern: 'spawnSync($CMD, $ARGS, {..., shell: true, ...})'
+          - pattern: 'exec($CMD, {..., shell: true, ...})'
+    metadata:
+      category: security
+      confidence: HIGH
+
+  - id: shadow.no-dynamic-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Building an exec command from a template lets input inject shell syntax.
+      Pass an argv array to spawn/spawnSync instead.
+    patterns:
+      - pattern-either:
+          - pattern: exec(`...${...}...`, ...)
+          - pattern: execSync(`...${...}...`, ...)
+    metadata:
+      category: security
+      confidence: HIGH

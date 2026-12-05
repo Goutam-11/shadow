@@ -1184,7 +1184,7 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<Action
     return { code: 2, out: `cannot read the event payload: ${messageOf(error)}` };
   }
 
-  let config;
+  let config: ShadowConfig;
   try {
     config = loadConfig({ cwd: process.cwd() }).config;
   } catch (error) {
