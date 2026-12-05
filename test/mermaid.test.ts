@@ -73,6 +73,27 @@ describe("mermaid labels", () => {
     expect(result).toContain("%%{init:");
   });
 
+  test("preserves double-delimiter shapes while quoting their labels", () => {
+    expect(sanitiseMermaidLabels("flowchart TD\n  A((circle)) --> B[[subroutine]]")).toBe(
+      'flowchart TD\n  A(("circle")) --> B[["subroutine"]]',
+    );
+    expect(sanitiseMermaidLabels("flowchart TD\n  A{{hexagon}} --> B([stadium])")).toBe(
+      'flowchart TD\n  A{{"hexagon"}} --> B(["stadium"])',
+    );
+    expect(sanitiseMermaidLabels("flowchart TD\n  A[/parallelogram/]")).toBe(
+      'flowchart TD\n  A[/"parallelogram"/]',
+    );
+  });
+
+  test("does not re-enter front matter after a later rule", () => {
+    const diagram = ["---", "title: t", "---", "flowchart TD", "  A[one]", "  ---", "  B[two]"].join(
+      "\n",
+    );
+    const result = sanitiseMermaidLabels(diagram);
+    expect(result).toContain('A["one"]');
+    expect(result).toContain('B["two"]');
+  });
+
   test("does not touch sequence diagrams", () => {
     const sequence = "sequenceDiagram\n  A->>B: add(left, right)\n  B-->>A: sum";
     expect(sanitiseMermaidLabels(sequence)).toBe(sequence);

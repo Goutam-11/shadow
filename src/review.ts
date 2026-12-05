@@ -614,15 +614,20 @@ export function sanitiseMermaidLabels(diagram: string): string {
   if (keyword !== "flowchart" && keyword !== "graph") return diagram;
 
   let inFrontMatter = false;
+  let seenContent = false;
   return diagram
     .split("\n")
     .map((line) => {
       const trimmed = line.trimStart();
-      if (trimmed === "---") {
+      // Front matter only exists before the first real line. A later `---`
+      // (for example inside a label or comment) must not re-enter it.
+      if (trimmed === "---" && (!seenContent || inFrontMatter)) {
         inFrontMatter = !inFrontMatter;
+        if (!inFrontMatter) seenContent = true;
         return line;
       }
       if (inFrontMatter || trimmed.startsWith("%%")) return line;
+      if (trimmed !== "") seenContent = true;
       if (/^(?:style\b|classDef\b|linkStyle\b|click\b|subgraph\b|end\b|direction\b)/.test(trimmed)) {
         return line;
       }
@@ -630,6 +635,14 @@ export function sanitiseMermaidLabels(diagram: string): string {
     })
     .join("\n");
 }
+
+const MERMAID_SHAPES: ReadonlyArray<readonly [string, string]> = [
+  ["((", "))"],
+  ["[[", "]]"],
+  ["{{", "}}"],
+  ["([", "])"],
+  ["[/", "/]"],
+];
 
 function quoteFlowchartLabels(line: string): string {
   let out = "";
@@ -652,6 +665,17 @@ function quoteFlowchartLabels(line: string): string {
       if (close >= 0) {
         out += `|${quoteMermaidLabel(line.slice(index + 1, close))}|`;
         index = close + 1;
+        continue;
+      }
+    }
+
+    const shape = MERMAID_SHAPES.find(([open]) => line.startsWith(open, index));
+    if (shape !== undefined) {
+      const [open, close] = shape;
+      const closeIndex = findShapeClose(line, index, open, close);
+      if (closeIndex >= 0) {
+        out += `${open}${quoteMermaidLabel(line.slice(index + open.length, closeIndex))}${close}`;
+        index = closeIndex + close.length;
         continue;
       }
     }
@@ -686,17 +710,39 @@ function quoteFlowchartLabels(line: string): string {
 
 function diagramKeyword(diagram: string): string | undefined {
   let inFrontMatter = false;
+  let seenContent = false;
   for (const raw of diagram.split("\n")) {
     const line = raw.trim();
     if (line === "") continue;
-    if (line === "---") {
+    if (line === "---" && (!seenContent || inFrontMatter)) {
       inFrontMatter = !inFrontMatter;
+      if (!inFrontMatter) seenContent = true;
       continue;
     }
     if (inFrontMatter || line.startsWith("%%")) continue;
     return line.split(/\s+/)[0];
   }
   return undefined;
+}
+
+function findShapeClose(line: string, start: number, open: string, close: string): number {
+  let depth = 0;
+  let index = start;
+  while (index < line.length) {
+    if (line.startsWith(open, index)) {
+      depth += 1;
+      index += open.length;
+      continue;
+    }
+    if (line.startsWith(close, index)) {
+      depth -= 1;
+      if (depth === 0) return index;
+      index += close.length;
+      continue;
+    }
+    index += 1;
+  }
+  return -1;
 }
 
 function quoteMermaidLabel(label: string): string {
