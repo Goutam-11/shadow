@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { MAX_OUTPUT_TOKENS } from "./prompt.ts";
+import { VERSION } from "./version.ts";
 
 /**
  * The only module that calls the model endpoint (single-writer rule). The Go
@@ -54,6 +56,8 @@ export interface OpenCodeClientOptions {
   random?: () => number;
   timeoutMs?: number;
   maxOutputTokens?: number;
+  /** Stable per conversation; retries reuse it. Defaults to a fresh uuid. */
+  sessionId?: string;
 }
 
 export function createOpenCodeClient(options: OpenCodeClientOptions): ModelClient {
@@ -64,6 +68,7 @@ export function createOpenCodeClient(options: OpenCodeClientOptions): ModelClien
   const random = options.random ?? Math.random;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxOutputTokens = options.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
+  const sessionId = options.sessionId ?? `shadow-${randomUUID()}`;
 
   return {
     async complete(request: ModelRequest): Promise<ModelResponse> {
@@ -91,6 +96,8 @@ export function createOpenCodeClient(options: OpenCodeClientOptions): ModelClien
             headers: {
               authorization: `Bearer ${options.apiKey}`,
               "content-type": "application/json",
+              "user-agent": `shadow/${VERSION}`,
+              "x-opencode-session": sessionId,
             },
             body: JSON.stringify(payload),
             signal: AbortSignal.timeout(timeoutMs),

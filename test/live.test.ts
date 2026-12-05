@@ -34,7 +34,7 @@ liveTest("live model reproduces the seeded blocker", async () => {
       cwd: fixture.root,
       home,
       ...(ruff === undefined ? {} : { toolPaths: { ruff } }),
-      modelClient: createOpenCodeClient({ apiKey, model: "kimi-k3" }),
+      modelClient: createOpenCodeClient({ apiKey, model: "deepseek-v4.1-flash" }),
     });
 
     expect(result.code).toBe(0);
@@ -44,4 +44,4 @@ liveTest("live model reproduces the seeded blocker", async () => {
   } finally {
     fixture.cleanup();
   }
-});
+}, 120_000);

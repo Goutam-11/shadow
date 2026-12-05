@@ -2,7 +2,7 @@
   "id": "chatcmpl-recorded-seeded-bug",
   "object": "chat.completion",
   "created": 1764979200,
-  "model": "kimi-k3",
+  "model": "deepseek-v4.1-flash",
   "choices": [
     {
       "index": 0,

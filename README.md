@@ -2,7 +2,7 @@
 
 **A personal pull-request reviewer with CodeRabbit-like reviews, on infrastructure you already pay for.**
 
-**Status: phase 2 implemented.** `shadow review` now builds a numbered-hunk prompt, calls the OpenCode Go API through a plain `fetch` client, validates model output against hunk anchors, and renders the walkthrough with one mermaid diagram. Recorded responses cover CI; the live run is opt-in behind `SHADOW_LIVE=1` and `OPENCODE_API_KEY`. [`docs/PLAN.md`](docs/PLAN.md) is the contract.
+**Status: phase 2 complete.** `shadow review` builds a numbered-hunk prompt, calls the OpenCode Go API (`deepseek-v4.1-flash`) through a plain `fetch` client, validates model output against hunk anchors, and renders the walkthrough with one mermaid diagram. Recorded responses cover CI; the live run is opt-in behind `SHADOW_LIVE=1` and `OPENCODE_API_KEY`. [`docs/PLAN.md`](docs/PLAN.md) is the contract.
 
 Two surfaces, one engine:
 

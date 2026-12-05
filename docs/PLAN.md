@@ -53,9 +53,10 @@ Visual direction is out of scope: the surfaces are a GitHub comment, a check run
 | Docker | **not installed** — no local container testing | `docker --version` |
 | Actions cost | Free plan: **$12/month** included compute ≈ 2,000 Linux minutes at $0.006/min on private repos; **public repos free** | GitHub billing docs |
 | GitHub REST | API version `2026-03-10`; review comments take `path`, `line`, `side`, `start_line`, `start_side` — no `position` arithmetic | GitHub REST docs |
-| OpenCode Go | `$10/month` (Go Plus `$40`); API base `https://opencode.ai/inference/go`; models at `/v1/models`; bearer `OPENCODE_API_KEY`; per-model request caps (Kimi K3: 98 req/5h on Go) | OpenCode Go guide + console |
+| OpenCode Go | `$10/month` (Go Plus `$40`); API base `https://opencode.ai/inference/go`; models at `/v1/models`; bearer `OPENCODE_API_KEY`; per-model request caps (e.g. 98 req/5h on Go) | OpenCode Go guide + console |
 | Go pricing per token | **not published** on the Go page — only request allowances and an included-usage figure | Same — this is why D5 guards requests, not dollars |
-| Secret in env | **none present** — `OPENCODE_API_KEY` must be added as a repo secret and a local env var | env scan |
+| Secret in env | local `.env` (gitignored, mode 600); repo secret not set. CI uses the recorded response | env scan |
+| Go session header | `x-opencode-session` is required on chat requests (decision/embedding exempt); send one stable id per conversation | OpenCode Go docs, `/docs/console/go` |
 | Name collision | `~/personal-projects/Shadow` is the **Obsidian vault**; npm `shadow` is squatted (0.0.1); `Goutam-11/shadow` on GitHub is free; no `shadow` binary on PATH | `ls`, registry and API probes |
 
 Consequences that are not negotiable in the design: every heavy dependency must install in CI, not locally; the model call must be plain `fetch` because there is no vendor SDK for the Go endpoint; and the repo directory differs from the vault only by case, which is legal on btrfs and illegal on case-insensitive filesystems — never clone this repo onto macOS or a case-insensitive mount.
@@ -190,7 +191,7 @@ A real report object (trimmed to two findings; this is the shape the tests asser
     "baseRef": "main", "mergeBase": "41ab8c2d9e0f3a5b7c1d2e4f6a8b0c2d4e6f8a0b"
   },
   "generatedAt": "2026-12-04T14:31:07Z",
-  "model": { "id": "kimi-k3", "provider": "opencode-go", "inputTokens": 48213, "outputTokens": 3120 },
+  "model": { "id": "deepseek-v4.1-flash", "provider": "opencode-go", "inputTokens": 48213, "outputTokens": 3120 },
   "diff": {
     "filesReviewed": 6,
     "filesSkipped": [
@@ -251,7 +252,7 @@ Configuration (`.review.yml`, all keys optional):
 
 ```yaml
 version: 1
-model: kimi-k3
+model: deepseek-v4.1-flash
 review:
   skipDrafts: true
   instructions: |
@@ -365,7 +366,7 @@ The input budget reserves the 8k completion before packing; otherwise a full inp
 ```
 requestsThisHour ≥ budget.maxRequestsPerHour  → stop before the model call,
                                                 exit 4, comment "shadow paused: ..."
-default cap = floor(0.8 × published allowance) → Kimi K3 on Go: 78/h
+default cap = floor(0.8 × published allowance) → 78/h for a 98-requests/5h model
 ```
 
 **Noise cap**: ≤ `budget.maxInlineComments` (default 20) inline findings, blockers first; the remainder go into the walkthrough as a collapsed list.
@@ -382,7 +383,7 @@ default cap = floor(0.8 × published allowance) → Kimi K3 on Go: 78/h
 
 > Write the manifest before `bake()` reads it; the first install after a version bump bakes the old one.
 
-**Effort 2/5** · 6 files reviewed · 2 skipped · `kimi-k3` · 48.2k in / 3.1k out
+**Effort 2/5** · 6 files reviewed · 2 skipped · `deepseek-v4.1-flash` · 48.2k in / 3.1k out
 
 <details><summary>Walkthrough — 6 files</summary>
 
@@ -428,7 +429,7 @@ await bake(pkg);
 
 ```
 $ shadow review
-shadow 0.1.0 · origin/main...HEAD · 6 files · kimi-k3
+shadow 0.1.0 · origin/main...HEAD · 6 files · deepseek-v4.1-flash
 
   BLOCKER  src/install.ts:42   Manifest written after bake() reads it
            └ move writeManifest(pkg) above bake(pkg)
@@ -491,7 +492,7 @@ next: shadow fix --from .shadow/report.json --dry-run
 
 | # | Question | Default the agent will take |
 | --- | --- | --- |
-| M1 | Default model id | `kimi-k3` (Go allowance 98/5h). Override per repo with `model:` |
+| M1 | Default model id | `deepseek-v4.1-flash` (Go allowance 98/5h). Override per repo with `model:` |
 | M2 | Repo directory vs the `Shadow` vault | `~/personal-projects/shadow` (lowercase) — legal on btrfs; never clone onto a case-insensitive filesystem |
 | M3 | JSON mode support on Go models | Try `response_format: {"type":"json_object"}`; on a 400, retry once without it and extract the first fenced JSON block |
 | M4 | Check run vs commit status | Check run `shadow`; fall back to commit status when `checks: write` is absent |

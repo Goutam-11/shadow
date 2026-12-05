@@ -92,7 +92,7 @@ describe("shadow cli", () => {
 
   test("config check exits 2 and names an unknown top-level key", async () => {
     await withScratch(async (cwd, home) => {
-      writeFileSync(join(cwd, ".review.yml"), "modl: kimi-k3\n");
+      writeFileSync(join(cwd, ".review.yml"), "modl: deepseek-v4.1-flash\n");
 
       const result = await run(["config", "check"], { cwd, home });
 
@@ -103,7 +103,7 @@ describe("shadow cli", () => {
 
   test("review exits 2 on invalid config before touching git", async () => {
     await withScratch(async (cwd, home) => {
-      writeFileSync(join(cwd, ".review.yml"), "modl: kimi-k3\n");
+      writeFileSync(join(cwd, ".review.yml"), "modl: deepseek-v4.1-flash\n");
 
       const result = await run(["review"], { cwd, home });
 

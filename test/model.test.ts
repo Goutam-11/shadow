@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { ModelError, createOpenCodeClient, type FetchLike } from "../src/model.ts";
 
 const successBody = {
-  model: "kimi-k3",
+  model: "deepseek-v4.1-flash",
   choices: [{ message: { role: "assistant", content: '{"ok":true}' } }],
   usage: { prompt_tokens: 10, completion_tokens: 5 },
 };
@@ -24,7 +24,7 @@ function clientWith(responses: Response[], sleeps: number[] = []) {
   };
   const client = createOpenCodeClient({
     apiKey: "test-key",
-    model: "kimi-k3",
+    model: "deepseek-v4.1-flash",
     fetchImpl,
     sleep: async (milliseconds) => {
       sleeps.push(milliseconds);
@@ -43,15 +43,17 @@ describe("OpenCode client", () => {
     expect(result).toEqual({
       content: '{"ok":true}',
       usage: { inputTokens: 10, outputTokens: 5 },
-      model: "kimi-k3",
+      model: "deepseek-v4.1-flash",
       attempts: 1,
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("https://opencode.ai/inference/go/v1/chat/completions");
     const headers = calls[0]?.init.headers as Record<string, string>;
     expect(headers.authorization).toBe("Bearer test-key");
+    expect(headers["user-agent"]).toBe("shadow/0.1.0");
+    expect(headers["x-opencode-session"]).toMatch(/^shadow-/);
     const body = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
-    expect(body.model).toBe("kimi-k3");
+    expect(body.model).toBe("deepseek-v4.1-flash");
     expect(body.response_format).toEqual({ type: "json_object" });
     expect(body.messages).toEqual([
       { role: "system", content: "system" },
