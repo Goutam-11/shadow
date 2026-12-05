@@ -18,7 +18,8 @@ bun install                 # install dev deps (typescript, @types/bun)
 bun test                    # unit tests — deterministic, no network
 bunx tsc --noEmit           # typecheck; CI runs this
 bun run build               # compiled single-file binary -> dist/shadow
-bunx shadow --version       # 0.1.0
+bun src/cli.ts --version    # 0.1.0 — the fresh-checkout check
+bun src/cli.ts config check # resolved config + the source of each value
 ```
 
 `bun run check` runs typecheck and tests together.
@@ -27,8 +28,8 @@ bunx shadow --version       # 0.1.0
 
 | Phase | State |
 | --- | --- |
-| 0 — Skeleton | **partial**: package.json, tsconfig, `--version`/`--help` routing, CI, `.review.yml` |
-| 0 remaining | config loader + validator (`src/config.ts`): merge `~/.config/shadow/config.yml` under repo `.review.yml`, reject unknown top-level keys with exit 2 |
+| 0 — Skeleton | **done**: package.json, tsconfig, `--version`/`--help` and per-command help, layered config loader (`src/config.ts`), CI, `.review.yml` |
+| 0 remaining | — |
 | 1 — Diff + tools | not started |
 | 2 — Model + walkthrough | not started |
 | 3 — GitHub posting | not started |
@@ -79,6 +80,7 @@ No `OPENCODE_API_KEY` is configured. It is not needed until phase 2, and must ne
 - `response_format: json_object` is assumed, not verified per model (M3). Fall back to extracting the first fenced JSON block.
 - Check runs need `checks: write`; fall back to a commit status if the workflow lacks it (M4).
 - GitHub Free includes $12/month of Actions compute on private repos; public repos are free. A review must fit in a few minutes.
+- `bunx shadow` is a consumer-installed check, not a fresh-checkout check: `bunx` looks in the current project's `node_modules/.bin` or the registry. In this checkout use `bun src/cli.ts --version`; the installed binary is `shadow --version`.
 - `gh` here is 2.97.0 authenticated as `Goutam-11`. SSH pushes fail in this environment; use HTTPS (the credential helper is configured).
 
 ## Definition of done for a phase

@@ -474,12 +474,14 @@ next: shadow fix --from .shadow/report.json --dry-run
 
 | Phase | Scope | Acceptance criterion (testable) |
 | --- | --- | --- |
-| 0 — Skeleton | Bun project, tsconfig, `cli.ts` with `--version`/`--help`, `config.ts` merge+validate, LICENSE, README, `ci.yml` | `bunx shadow --version` prints `0.1.0`; `shadow review --help` lists every flag; an unknown top-level key in `.review.yml` exits 2 with the key named |
+| 0 — Skeleton | Bun project, tsconfig, `cli.ts` with `--version`/`--help` and per-command help, `config.ts` merge+validate, LICENSE, README, `ci.yml` | `bun src/cli.ts --version` prints `0.1.0` (installed: `shadow --version`); `shadow review --help` lists every flag; an unknown top-level key in `.review.yml` exits 2 with the key named |
 | 1 — Diff + tools + JSON | `git.ts`, `tools.ts`, `report.ts`, `shadow review --format json` with no model | On `test/fixtures/seeded-bug`: schema-valid report, `filesReviewed=3`, `filesSkipped[0].reason="lockfile"`, and ≥ 1 finding from ruff (`F401`) — no network calls |
 | 2 — Model + walkthrough | `prompt.ts`, `model.ts`, recorded-response tests, md renderer | Recorded run: exactly one mermaid block, `effort` in 1–5, `verdict="request_changes"`, the seeded blocker at `src/install.ts:42`. One manual live run reproduces it |
 | 3 — GitHub posting | `github.ts`, `action.ts`, `review.yml`, check run, dedupe, delta | On a throwaway PR: walkthrough comment with marker, ≥ 1 inline comment with a suggestion, a `shadow` check run. A fix commit produces a delta-only edit plus a `fixed in <sha>` reply. A bad key produces a failure comment and a failed check |
 | 4 — Skills + describe | three `SKILL.md`, `shadow skills install`, `describe`, `pr` | `shadow skills install` writes 3 dirs under `~/.agents/skills`; in DSH "review my changes" loads `shadow-review` and prints verdict-first; `shadow describe` emits Why / What changed / Visuals / Validation / Risk with one mermaid block and no invented results |
 | 5 — Hardening | concurrency, SARIF, request guard, skip labels, README, tag `v0.1.0` | Two pushes 3 s apart yield one review; `--format sarif` validates against the SARIF 2.1.0 schema; budget guard exits 4 with the documented comment; reusable workflow callable from another repo in ≤ 15 lines |
+
+`bunx shadow` resolves a binary from the current project's `node_modules/.bin` or the registry; a fresh checkout of this package is neither, so it cannot run its own `bin` that way. The in-repo checks are `bun src/cli.ts --version` and `./dist/shadow --version` after `bun run build`; the installed check is `shadow --version` (or `bunx shadow` in a consumer project that depends on `@goutam-11/shadow`).
 
 ## 10. Open micro-decisions and defaults
 

@@ -2,7 +2,7 @@
 
 **A personal pull-request reviewer with CodeRabbit-like reviews, on infrastructure you already pay for.**
 
-**Status: blueprint.** No application code yet — [`docs/PLAN.md`](docs/PLAN.md) is the contract.
+**Status: phase 0 complete.** CLI routing, per-command help and the layered config loader exist; the review pipeline lands in phase 1. [`docs/PLAN.md`](docs/PLAN.md) is the contract.
 
 Two surfaces, one engine:
 
