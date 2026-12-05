@@ -23,8 +23,10 @@ bun src/cli.ts config check # resolved config + the source of each value
 bun src/cli.ts review --format json  # local diff -> report (no model)
 ```
 
-`bun run check` runs typecheck and tests together. The seeded-fixture tests need
-`ruff` on `PATH`; CI installs `ruff==0.17.6`.
+`bun run check` runs typecheck and tests together. CI installs the pinned
+toolchain (`ruff`, `eslint`, `biome`, `mypy`, `semgrep`, `gitleaks`); `tsc`
+comes from the dev dependencies. `test/tools-integration.test.ts` exercises
+every real CLI and skips only when its binary is absent.
 
 ## Current state (2026-12-05)
 

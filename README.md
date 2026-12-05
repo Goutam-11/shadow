@@ -2,7 +2,7 @@
 
 **A personal pull-request reviewer with CodeRabbit-like reviews, on infrastructure you already pay for.**
 
-**Status: phase 1 complete.** `shadow review --format json` now runs the local diff, classifies and caps files, runs the deterministic tools, and emits the report; no model or network call is involved yet. [`docs/PLAN.md`](docs/PLAN.md) is the contract.
+**Status: phase 1 complete.** `shadow review --format json` runs the local diff, classifies and caps files, runs the deterministic tools, and emits the report; no model or network call is involved yet. The real CLI parsers for tsc, eslint, biome, ruff, mypy, semgrep and gitleaks are covered by integration tests. [`docs/PLAN.md`](docs/PLAN.md) is the contract.
 
 Two surfaces, one engine:
 

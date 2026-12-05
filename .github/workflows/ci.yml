@@ -29,6 +29,21 @@ jobs:
           uv tool install "ruff==0.17.6"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Install integration tools
+        run: |
+          mkdir -p .shadow/tools .shadow/home .shadow/npm-cache
+          npm install --prefix .shadow/tools/npm --no-audit --no-fund \
+            eslint@10.16.0 @biomejs/biome@2.6.10
+          HOME="$PWD/.shadow/home" UV_CACHE_DIR="$PWD/.shadow/uv-cache" \
+            uv tool install mypy==2.4.1
+          HOME="$PWD/.shadow/home" UV_CACHE_DIR="$PWD/.shadow/uv-cache" \
+            uv tool install semgrep==1.188.0
+          curl -sSL \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            -o .shadow/tools/gitleaks.tar.gz
+          tar -xzf .shadow/tools/gitleaks.tar.gz -C .shadow/tools
+          chmod +x .shadow/tools/gitleaks
+
       - name: Install
         run: bun install --frozen-lockfile
 
