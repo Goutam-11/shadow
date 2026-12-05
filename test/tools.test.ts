@@ -57,11 +57,56 @@ function diffFile(content: string, ranges: DiffFile["ranges"]): DiffFile {
 const ruffPath = findRuff();
 const ruffTest = ruffPath === undefined ? test.skip : test;
 
+function findGitleaks(): string | undefined {
+  const fromPath = Bun.which("gitleaks");
+  if (fromPath) return fromPath;
+  const local = join(import.meta.dir, "..", ".shadow", "tools", "gitleaks");
+  return existsSync(local) ? local : undefined;
+}
+
+const gitleaksPath = findGitleaks();
+const gitleaksTest = gitleaksPath === undefined ? test.skip : test;
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 describe("runTools", () => {
+  gitleaksTest("a tool match outside the diff is not counted as a finding", () => {
+    const gitleaks = gitleaksPath;
+    if (gitleaks === undefined) return;
+
+    const root = scratch();
+    write(root, "secret.txt", `token = "ghp_${"a".repeat(36)}"\n`);
+    write(root, "src/app.ts", "export const a = 1;\n");
+    const config = loadConfig({ cwd: root, home: join(root, "home") }).config;
+
+    const result = runTools({
+      cwd: root,
+      files: [
+        {
+          path: "src/app.ts",
+          status: "modified",
+          additions: 1,
+          deletions: 0,
+          content: "export const a = 2;\n",
+          ranges: [{ start: 1, end: 1 }],
+          truncated: false,
+          keptLines: 1,
+          totalLines: 1,
+        },
+      ],
+      config,
+      paths: { gitleaks },
+    });
+
+    const outcome = result.outcomes.find((item) => item.name === "gitleaks");
+    expect(outcome?.status).toBe("ok");
+    expect(outcome?.findings).toBe(0);
+    expect(outcome?.detail).toBe("0 finding(s)");
+    expect(result.findings.some((finding) => finding.rule.startsWith("gitleaks/"))).toBe(false);
+  });
+
   ruffTest("ruff findings become ReviewReport findings on changed lines", () => {
     const ruff = ruffPath;
     if (ruff === undefined) return;
