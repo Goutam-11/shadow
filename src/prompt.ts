@@ -41,7 +41,7 @@ Review lenses — work through all five before writing findings. Report only con
 
 Return ONE JSON object only, with no prose outside it and no markdown fences:
 {
-  "summary": { "oneLine": "<=160 chars: the verdict and the main reason; if clean, the main residual risk" },
+  "summary": { "oneLine": "<=240 chars: the verdict and the main reason; if clean, the main residual risk" },
   "walkthrough": {
     "files": [{ "path": "repo/relative/path", "purpose": "one line", "risk": "low|medium|high" }],
     "diagram": "one mermaid diagram, no fences inside this string",

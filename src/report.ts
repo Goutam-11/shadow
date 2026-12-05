@@ -52,7 +52,7 @@ export interface ReviewReport {
   };
   summary: {
     verdict: Verdict;
-    /** <= 160 chars: the verdict and the main reason. */
+    /** <= 240 chars: the verdict and the main reason. */
     oneLine: string;
     effort: 1 | 2 | 3 | 4 | 5;
     counts: Record<Severity, number>;
@@ -239,7 +239,7 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
       );
     }
     if (report.walkthrough.risks.length > 0) {
-      lines.push("**Notes**", "", ...report.walkthrough.risks.map((risk) => `- ${risk}`), "");
+      lines.push("**Checks**", "", ...report.walkthrough.risks.map((risk) => `- ${risk}`), "");
     }
     lines.push("</details>", "");
   } else {
@@ -429,7 +429,13 @@ function clip(value: string, max: number): string {
 }
 
 function escapeCell(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/`/g, "&#96;")
+    .replace(/\|/g, "\\|")
+    .replace(/\n/g, " ");
 }
 
 function toMarkdown(report: ReviewReport): string {
@@ -492,7 +498,7 @@ function toMarkdown(report: ReviewReport): string {
   }
 
   if (report.walkthrough.risks.length > 0) {
-    lines.push("**Notes**", "");
+    lines.push("**Checks**", "");
     for (const risk of report.walkthrough.risks) lines.push(`- ${risk}`);
     lines.push("");
   }

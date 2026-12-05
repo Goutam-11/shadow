@@ -123,6 +123,23 @@ describe("serialisers", () => {
 });
 
 describe("walkthrough rendering", () => {
+  test("why-table cells escape pipes, code spans and HTML, and clip long bodies", () => {
+    const body = renderWalkthrough(report, {
+      marker: "<!-- shadow:review v1 sha=abc -->",
+      extraFindings: [
+        {
+          ...finding,
+          severity: "major",
+          body: `a | b \`c\` <details> ${"x".repeat(220)}`,
+        },
+      ],
+    });
+
+    expect(body).toContain("a \\| b &#96;c&#96; &lt;details&gt;");
+    expect(body).toContain("…");
+    expect(body).not.toContain("<details> ");
+  });
+
   test("assessment is visible and extra findings explain why they matter", () => {
     const body = renderWalkthrough(report, {
       marker: "<!-- shadow:review v1 sha=abc -->",
