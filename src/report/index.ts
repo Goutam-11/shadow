@@ -1,0 +1,53 @@
+/**
+ * The report is the contract between the pipeline, the CLI, the Action and the
+ * skills. `src/report/` is its only serializer (single-writer rule); this file
+ * is the public barrel, and the root `src/report.ts` facade re-exports exactly
+ * this module so consumers keep their import path.
+ */
+
+export type {
+  Category,
+  Confidence,
+  EffortInput,
+  Finding,
+  ReportFormat,
+  ReviewReport,
+  Severity,
+  SkipReason,
+  Verdict,
+  WalkthroughDelta,
+  WalkthroughExtras,
+} from "./types.ts";
+
+export {
+  countSeverities,
+  effortFor,
+  findingId,
+  sortFindings,
+  verdictFor,
+} from "./formulas.ts";
+
+export {
+  DESCRIBE_MARKER,
+  ERROR_MARKER_PREFIX,
+  FINDING_MARKER_PREFIX,
+  FIXED_MARKER_PREFIX,
+  REVIEW_MARKER_PREFIX,
+  SHADOW_LOGO_URL,
+  brandLine,
+  errorMarker,
+  findingMarker,
+  fixedMarker,
+  reviewMarker,
+} from "./markers.ts";
+
+export { renderWalkthrough } from "./walkthrough.ts";
+export { renderInlineComment } from "./inline.ts";
+export {
+  renderFailureComment,
+  renderPartialFailureComment,
+  renderResolvedFailureComment,
+} from "./failures.ts";
+export { renderDescribeBody } from "./describe.ts";
+export type { DescribeContent, DescribeOutput } from "./describe.ts";
+export { serialiseReport } from "./markdown.ts";

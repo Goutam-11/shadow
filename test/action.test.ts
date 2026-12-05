@@ -6,6 +6,7 @@ import {
   CheckReporter,
   decideConclusion,
   parsePriorFindings,
+  postLocalReview,
   publishReview,
   routeEvent,
   runAction,
@@ -291,6 +292,9 @@ describe("phase 3 — event routing (F1/F3)", () => {
       kind: "ask",
       question: "why?",
     });
+    expect(
+      routeEvent("issue_comment", payload("@shadow ask why does this fail?"), { skipDrafts: true }),
+    ).toMatchObject({ kind: "ask", question: "why does this fail?" });
     expect(routeEvent("issue_comment", payload("@shadow describe"), { skipDrafts: true }).kind).toBe("describe");
     expect(routeEvent("issue_comment", payload("plain comment"), { skipDrafts: true }).kind).toBe("skip");
     expect(routeEvent("issue_comment", payload("@shadow review", "NONE"), { skipDrafts: true })).toMatchObject({
@@ -1171,6 +1175,37 @@ describe("phase 3 — local review --post (F4/D22)", () => {
     expect(fake.issueComments[0]?.body).toContain("<!-- shadow:review v1 sha=");
     expect(fake.reviewComments.length).toBeGreaterThanOrEqual(1);
     expect(fake.checkRuns[0]?.status).toBe("completed");
+  });
+
+  test("local --post fails the check when every local tool crashed", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const report = reportWith([]);
+    report.target = { ...report.target, headSha: pr.headSha };
+    const crashed = { name: "tsc" as const, status: "failed" as const, detail: "crashed", findings: 0 };
+
+    const result = await postLocalReview({
+      client: fake,
+      cwd: repo.root,
+      config: fixtureConfig(repo.root),
+      report,
+      remote: { owner: "Goutam-11", repo: "shadow" },
+      pr,
+      changedPaths: [],
+      diagnostics: {
+        outcomes: [crashed],
+        attempted: [crashed],
+        allAttemptedFailed: true,
+        suggestionsDropped: 0,
+        changedPaths: [],
+      },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("tools crashed");
+    expect(fake.checkRuns[0]?.conclusion).toBe("failure");
   });
 
   test("refuses to post when the local HEAD is not the PR head", async () => {

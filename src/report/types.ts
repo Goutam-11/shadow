@@ -1,0 +1,98 @@
+/**
+ * The report is the contract between the pipeline, the CLI, the Action and the
+ * skills. These types are the domain vocabulary; only `src/report/` serialises
+ * them (single-writer rule). No runtime code lives here.
+ */
+
+export type Severity = "blocker" | "major" | "minor" | "nit";
+export type Verdict = "request_changes" | "comment" | "clean";
+export type Category = "bug" | "security" | "perf" | "maintainability" | "style" | "docs" | "test";
+export type Confidence = "high" | "medium" | "low";
+
+export interface Finding {
+  /** sha1(`${path}:${rule}:${normalise(title)}`).slice(0, 8); line is mutable metadata. */
+  id: string;
+  rule: string;
+  severity: Severity;
+  category: Category;
+  path: string;
+  /** In the NEW file, 1-based. */
+  line: number;
+  startLine?: number;
+  side: "RIGHT" | "LEFT";
+  title: string;
+  body: string;
+  evidence: string;
+  suggestion?: { startLine: number; line: number; replacement: string };
+  confidence: Confidence;
+}
+
+export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored";
+
+export interface ReviewReport {
+  version: 1;
+  tool: { name: "shadow"; version: string };
+  target: {
+    mode: "local" | "pr";
+    owner?: string;
+    repo?: string;
+    number?: number;
+    headSha: string;
+    baseRef: string;
+    mergeBase: string;
+  };
+  /** ISO 8601 UTC. */
+  generatedAt: string;
+  model: { id: string; provider: "opencode-go"; inputTokens: number; outputTokens: number } | null;
+  diff: {
+    filesReviewed: number;
+    filesSkipped: Array<{ path: string; reason: SkipReason }>;
+    truncated: Array<{ path: string; keptLines: number; totalLines: number }>;
+  };
+  summary: {
+    verdict: Verdict;
+    /** <= 500 chars: the verdict and the main reason. */
+    oneLine: string;
+    effort: 1 | 2 | 3 | 4 | 5;
+    counts: Record<Severity, number>;
+  };
+  walkthrough: {
+    files: Array<{ path: string; purpose: string; risk: "low" | "medium" | "high" }>;
+    /** One mermaid block, no fences inside. */
+    diagram: string;
+    /** Tool notes and pipeline warnings; the model's assessment is separate. */
+    risks: string[];
+    /** Model's visible assessment: Change/Security/Correctness/Tests/Not verified. */
+    assessment?: string[];
+  };
+  findings: Finding[];
+  error?: { stage: "model" | "tools" | "github"; message: string; tried: number };
+}
+
+export type ReportFormat = "md" | "json";
+
+export interface EffortInput {
+  changedLines: number;
+  files: number;
+  newFiles: number;
+  touchesSecurity: boolean;
+  touchesMigration: boolean;
+  filesOutsideSrc: number;
+}
+
+export interface WalkthroughDelta {
+  kind: "delta" | "full";
+  commits?: number;
+  since?: string;
+  reason?: "force-push" | "rerun" | "initial";
+}
+
+export interface WalkthroughExtras {
+  marker: string;
+  delta?: WalkthroughDelta;
+  /** Findings whose inline post failed; listed so they are never lost. */
+  inlineFailures?: readonly Finding[];
+  /** Findings past the inline noise cap, listed collapsed. */
+  extraFindings?: readonly Finding[];
+  warnings?: readonly string[];
+}
