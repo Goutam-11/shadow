@@ -613,27 +613,43 @@ export function sanitiseMermaidLabels(diagram: string): string {
   const keyword = diagramKeyword(diagram);
   if (keyword !== "flowchart" && keyword !== "graph") return diagram;
 
-  let inFrontMatter = false;
-  let seenContent = false;
-  return diagram
-    .split("\n")
-    .map((line) => {
+  return diagramLines(diagram)
+    .map(({ line, kind }) => {
+      if (kind !== "code") return line;
       const trimmed = line.trimStart();
-      // Front matter only exists before the first real line. A later `---`
-      // (for example inside a label or comment) must not re-enter it.
-      if (trimmed === "---" && (!seenContent || inFrontMatter)) {
-        inFrontMatter = !inFrontMatter;
-        if (!inFrontMatter) seenContent = true;
-        return line;
-      }
-      if (inFrontMatter || trimmed.startsWith("%%")) return line;
-      if (trimmed !== "") seenContent = true;
       if (/^(?:style\b|classDef\b|linkStyle\b|click\b|subgraph\b|end\b|direction\b)/.test(trimmed)) {
         return line;
       }
       return quoteFlowchartLabels(line);
     })
     .join("\n");
+}
+
+type DiagramLineKind = "front" | "comment" | "code";
+
+/** Split a diagram into front-matter, comment and code lines once. */
+function diagramLines(diagram: string): Array<{ line: string; kind: DiagramLineKind }> {
+  let inFrontMatter = false;
+  let frontMatterClosed = false;
+  let seenContent = false;
+
+  return diagram.split("\n").map((line) => {
+    const trimmed = line.trim();
+    if (!seenContent && !inFrontMatter && !frontMatterClosed && trimmed === "---") {
+      inFrontMatter = true;
+      return { line, kind: "front" };
+    }
+    if (inFrontMatter) {
+      if (trimmed === "---") {
+        inFrontMatter = false;
+        frontMatterClosed = true;
+      }
+      return { line, kind: "front" };
+    }
+    if (trimmed.startsWith("%%")) return { line, kind: "comment" };
+    if (trimmed !== "") seenContent = true;
+    return { line, kind: "code" };
+  });
 }
 
 const MERMAID_SHAPES: ReadonlyArray<readonly [string, string]> = [
@@ -709,25 +725,13 @@ function quoteFlowchartLabels(line: string): string {
 }
 
 function diagramKeyword(diagram: string): string | undefined {
-  let inFrontMatter = false;
-  let seenContent = false;
-  for (const raw of diagram.split("\n")) {
-    const line = raw.trim();
-    if (line === "") continue;
-    if (line === "---" && (!seenContent || inFrontMatter)) {
-      inFrontMatter = !inFrontMatter;
-      if (!inFrontMatter) seenContent = true;
-      continue;
-    }
-    if (inFrontMatter || line.startsWith("%%")) continue;
-    return line.split(/\s+/)[0];
-  }
-  return undefined;
+  const first = diagramLines(diagram).find(({ kind }) => kind === "code");
+  return first?.line.trim().split(/\s+/)[0];
 }
 
 function findShapeClose(line: string, start: number, open: string, close: string): number {
-  let depth = 0;
-  let index = start;
+  let depth = 1;
+  let index = start + open.length;
   while (index < line.length) {
     if (line.startsWith(open, index)) {
       depth += 1;
