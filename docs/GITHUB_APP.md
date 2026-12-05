@@ -1,8 +1,8 @@
-# Posting as the `shadow` GitHub App
+# Posting as the `shadow-sama` GitHub App
 
 `shadow` writes PR comments, reviews and the gating check run with whatever
 token is in `GITHUB_TOKEN`. A workflow's built-in token is always
-`github-actions[bot]`; to make the author read `shadow[bot]` the way CodeRabbit
+`github-actions[bot]`; to make the author read `shadow-sama[bot]` the way CodeRabbit
 reads `coderabbitai[bot]`, the workflow mints a GitHub App installation token
 when the App secrets exist. This is decision **D24** in
 [`PLAN.md`](PLAN.md).
@@ -32,8 +32,8 @@ path.
 
 1. GitHub → **Settings** → **Developer settings** → **GitHub Apps** →
    **New GitHub App**.
-2. Name it `shadow`. Homepage `https://github.com/Goutam-11/shadow`.
-   **Uncheck** "Active" under Webhook — shadow does not need webhooks.
+2. Name it `shadow-sama`. Homepage `https://github.com/Goutam-11/shadow`.
+   **Uncheck** "Active" under Webhook — shadow-sama does not need webhooks.
    Install it only on your account.
 3. Set the repository permissions exactly:
 
@@ -95,11 +95,14 @@ still reviews, as `github-actions[bot]`.
 
 Open (or push to) a test PR:
 
-- the walkthrough and inline comments show **shadow[bot]** as the author;
-- the `shadow` check run is **authored by the App** (Checks tab → the run's
-  "re-run" menu shows the App, not GitHub Actions);
+- the walkthrough and inline comments show **shadow-sama[bot]** as the author;
+- the `shadow` check run is **authored by the `shadow-sama` App** (Checks tab →
+  the run's "re-run" menu shows the App, not GitHub Actions);
 - a blocker still fails the check, and the walkthrough still carries the
   collapsed findings list.
+
+The check-run **name** stays `shadow` (the tool); the **App** that owns it is
+`shadow-sama`, and GitHub displays the bot actor as `shadow-sama[bot]`.
 
 Then unset one secret (or test from a fork-free branch in a repo without the
 secrets) and confirm the fallback: the same PR reviews as

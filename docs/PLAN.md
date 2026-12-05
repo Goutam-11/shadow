@@ -33,7 +33,7 @@ Visual direction is out of scope: the surfaces are a GitHub comment, a check run
 | D21 | Suppression | Shared `.review.yml` (ignore globs, rule toggles, path instructions) + `--suppress <rule>` |
 | D22 | Local publishing | Print only; GitHub writes require `--post` |
 | D23 | Name | `shadow` — binary `shadow`, npm `@goutam-11/shadow`, GitHub `Goutam-11/shadow` |
-| D24 | Bot identity | GitHub App `shadow` when `SHADOW_APP_ID` + `SHADOW_APP_PRIVATE_KEY` exist — comments and check runs read `shadow[bot]`; fall back to `github-actions[bot]` via `GITHUB_TOKEN` when they do not. No machine account, no PAT. Single-user private App, so the multi-tenant non-goal still holds |
+| D24 | Bot identity | GitHub App `shadow-sama` when `SHADOW_APP_ID` + `SHADOW_APP_PRIVATE_KEY` exist — comments and check runs read `shadow-sama[bot]`; fall back to `github-actions[bot]` via `GITHUB_TOKEN` when they do not. No machine account, no PAT. Single-user private App, so the multi-tenant non-goal still holds |
 | D25 | Config layering | Repo `.review.yml` over user defaults `~/.config/shadow/config.yml`, deep-merged, repo wins |
 | D26 | Distribution | Scoped npm package + release binary + `uses: Goutam-11/shadow/.github/workflows/review.yml@v1` |
 | D27 | Failure mode | One retry with backoff on 429/5xx/timeout, then a visible failure comment and a failed check |
@@ -487,7 +487,7 @@ next: shadow fix --from .shadow/report.json --dry-run
 | 2 — Model + walkthrough | `prompt.ts`, `model.ts`, recorded-response tests, md renderer | Recorded run: exactly one mermaid block, `effort` in 1–5, `verdict="request_changes"`, the seeded blocker at `src/install.ts:42`. One manual live run reproduces it |
 | 3 — GitHub posting | `github.ts`, `action.ts`, `review.yml`, check run, dedupe, delta | On a throwaway PR: walkthrough comment with marker, ≥ 1 inline comment with a suggestion, a `shadow` check run. A fix commit produces a delta-only edit plus a `fixed in <sha>` reply. A bad key produces a failure comment and a failed check |
 | 4 — Skills + describe | three `SKILL.md`, `shadow skills install`, `describe`, `pr` | `shadow skills install` writes 3 dirs under `~/.agents/skills`; in DSH "review my changes" loads `shadow-review` and prints verdict-first; `shadow describe` emits Why / What changed / Visuals / Validation / Risk with one mermaid block and no invented results |
-| 5 — Hardening | concurrency, GitHub App identity (D24), inline noise policy, SARIF, request guard, skip labels, README, tag `v0.1.0` | Two pushes 3 s apart yield one review; with the App secrets set the same PR posts as `shadow[bot]` and without them as `github-actions[bot]`; a blocker + several minors/nits yields ≤ 5 inline threads with the rest collapsed; `--format sarif` validates against the SARIF 2.1.0 schema; budget guard exits 4 with the documented comment; reusable workflow callable from another repo in ≤ 15 lines |
+| 5 — Hardening | concurrency, GitHub App identity (D24), inline noise policy, SARIF, request guard, skip labels, README, tag `v0.1.0` | Two pushes 3 s apart yield one review; with the App secrets set the same PR posts as `shadow-sama[bot]` and without them as `github-actions[bot]`; a blocker + several minors/nits yields ≤ 5 inline threads with the rest collapsed; `--format sarif` validates against the SARIF 2.1.0 schema; budget guard exits 4 with the documented comment; reusable workflow callable from another repo in ≤ 15 lines |
 
 `bunx shadow` resolves a binary from the current project's `node_modules/.bin` or the registry; a fresh checkout of this package is neither, so it cannot run its own `bin` that way. The in-repo checks are `bun src/cli.ts --version` and `./dist/shadow --version` after `bun run build`; the installed check is `shadow --version` (or `bunx shadow` in a consumer project that depends on `@goutam-11/shadow`).
 
@@ -508,10 +508,10 @@ next: shadow fix --from .shadow/report.json --dry-run
 ## Amendments
 
 - **D24 — phase 5, `feat(ci): post as the shadow GitHub App and cap inline noise`.**
-  The row now reads: GitHub App `shadow` when `SHADOW_APP_ID` +
+  The row now reads: GitHub App `shadow-sama` when `SHADOW_APP_ID` +
   `SHADOW_APP_PRIVATE_KEY` exist, `github-actions[bot]` via `GITHUB_TOKEN`
   otherwise. Reason: a workflow token is always `github-actions[bot]`, so
-  `shadow[bot]` is only reachable with an App installation token; the user
+  `shadow-sama[bot]` is only reachable with an App installation token; the user
   chose the App for parity with `coderabbitai[bot]`. This is a single-user
   private App, not a product: no machine account, no PAT, and the
   multi-tenant-App non-goal still holds.
