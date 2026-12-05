@@ -12,6 +12,12 @@ on:
     secrets:
       OPENCODE_API_KEY:
         required: false
+      # Optional App credentials. When present, writes are authored by
+      # `shadow-sama-bot[bot]` instead of `github-actions[bot]` (D24).
+      SHADOW_APP_ID:
+        required: false
+      SHADOW_APP_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -131,10 +137,35 @@ jobs:
         if: hashFiles('target/bun.lock') != ''
         run: bun install --frozen-lockfile
 
+      - name: Check shadow App credentials
+        id: app-creds
+        env:
+          APP_ID: ${{ secrets.SHADOW_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.SHADOW_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Optional (D24): the installation token makes comments and the check run
+      # read `shadow-sama-bot[bot]`. Without the secrets the next step falls back to the
+      # workflow token, which is `github-actions[bot]`.
+      - name: Mint a shadow App token
+        id: app-token
+        if: steps.app-creds.outputs.available == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.SHADOW_APP_ID }}
+          private-key: ${{ secrets.SHADOW_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
       - name: Run shadow
         working-directory: target
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           if [ -d "$GITHUB_WORKSPACE/.shadow-src/src" ]; then
