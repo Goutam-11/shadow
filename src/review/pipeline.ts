@@ -5,6 +5,7 @@ import { runTools } from "../tools.ts";
 import { buildReport, dedupe, walkthroughFilesFor } from "./build.ts";
 import { diagramFor } from "./mermaid.ts";
 import { filterFindings, parseModelReview } from "./parse.ts";
+import type { ToolOutcome } from "../tools.ts";
 import type { ReviewDiagnostics, ReviewLocalOptions, ReviewLocalResult } from "./types.ts";
 
 /**
@@ -15,6 +16,17 @@ import type { ReviewDiagnostics, ReviewLocalOptions, ReviewLocalResult } from ".
 
 /** The model may report more than the inline noise cap; the rest go in the walkthrough. */
 const MODEL_FINDING_CAP = 20;
+
+/**
+ * Tools that actually ran, for the check gate. Test execution is evidence, not
+ * a lint pass: a failing or crashed test command must not trip
+ * `allAttemptedFailed` (D10); the walkthrough notes it instead.
+ */
+export function attemptedTools(outcomes: readonly ToolOutcome[]): ToolOutcome[] {
+  return outcomes.filter(
+    (outcome) => outcome.name !== "tests" && outcome.status !== "skipped",
+  );
+}
 
 export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLocalResult> {
   const format = options.format ?? "md";
@@ -34,7 +46,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
 
   const suppressed = new Set(options.suppress ?? []);
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);
-  const attempted = tools.outcomes.filter((outcome) => outcome.status !== "skipped");
+  const attempted = attemptedTools(tools.outcomes);
 
   if (diff.files.length === 0) {
     const report = buildReport({
@@ -78,6 +90,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     truncated: diff.truncated,
     toolFindings,
     toolNotes: tools.notes,
+    ...(tools.tests === undefined ? {} : { tests: tools.tests }),
     instructions: options.config.review.instructions,
     maxFindings: findingCap,
     ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),

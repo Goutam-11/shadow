@@ -50,6 +50,7 @@ describe("loadConfig", () => {
     expect(loaded.config.model).toBe("deepseek-v4.1-flash");
     expect(loaded.config.review.skipDrafts).toBe(true);
     expect(loaded.config.tools.semgrep).toBe("on");
+    expect(loaded.config.tools.tests).toBe("off");
     expect(loaded.config.budget.maxInlineComments).toBe(5);
     expect(sourceOf(loaded, ["model"])).toBe("default");
   });
@@ -123,6 +124,32 @@ describe("loadConfig", () => {
     expect(loaded.config.tools.ruff).toBe("auto");
     expect(loaded.config.tools.biome).toBe("auto");
     expect(loaded.config.review.rules["ruff/F401"]).toBe("off");
+  });
+
+  test("tools.tests is opt-in and tools.testCommand is validated", () => {
+    const env = scratch();
+    repoFile(
+      env,
+      ["tools:", "  tests: auto", "  testCommand: \"bun test --filter install\"", ""].join("\n"),
+    );
+
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+    expect(loaded.config.tools.tests).toBe("auto");
+    expect(loaded.config.tools.testCommand).toBe("bun test --filter install");
+    expect(sourceOf(loaded, ["tools", "tests"])).toBe("repo");
+    expect(sourceOf(loaded, ["tools", "testCommand"])).toBe("repo");
+  });
+
+  test("tools.tests rejects on and tools.testCommand rejects an empty string", () => {
+    const on = scratch();
+    repoFile(on, "tools:\n  tests: on\n");
+    expect(() => loadConfig({ cwd: on.cwd, home: on.home })).toThrow(/tools\.tests must be auto or off/);
+
+    const empty = scratch();
+    repoFile(empty, "tools:\n  testCommand: \"  \"\n");
+    expect(() => loadConfig({ cwd: empty.cwd, home: empty.home })).toThrow(
+      /tools\.testCommand must be a non-empty string/,
+    );
   });
 
   test("an unknown top-level key is an error that names the key", () => {

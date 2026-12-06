@@ -77,6 +77,7 @@ export function execute(
   cwd: string,
   timeoutMs: number,
   env?: NodeJS.ProcessEnv,
+  shell = false,
 ): ExecResult {
   const result = spawnSync(command, args, {
     cwd,
@@ -84,6 +85,8 @@ export function execute(
     timeout: timeoutMs,
     maxBuffer: 32 * 1024 * 1024,
     env: env ?? process.env,
+    // Only `tools.testCommand` opts in: it is maintainer policy in .review.yml.
+    shell,
   });
   const error = result.error as (Error & { code?: string }) | undefined;
   return {

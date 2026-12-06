@@ -11,6 +11,7 @@ import { runRuff } from "./ruff.ts";
 import { runMypy } from "./mypy.ts";
 import { runSemgrep } from "./semgrep.ts";
 import { runGitleaks } from "./gitleaks.ts";
+import { runTests } from "./tests.ts";
 
 /**
  * External deterministic tools. This module may spawn tools, never git and
@@ -94,6 +95,13 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   runMypy(ctx);
   runSemgrep(ctx);
   runGitleaks(ctx);
+  // Tests execute the reviewed tree, so they run last and never change findings.
+  const tests = runTests(ctx);
 
-  return { findings, outcomes, notes };
+  return {
+    findings,
+    outcomes,
+    notes,
+    ...(tests === undefined ? {} : { tests }),
+  };
 }
