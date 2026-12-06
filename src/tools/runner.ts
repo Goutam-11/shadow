@@ -12,6 +12,7 @@ import { runMypy } from "./mypy.ts";
 import { runSemgrep } from "./semgrep.ts";
 import { runGitleaks } from "./gitleaks.ts";
 import { runOsv } from "./osv.ts";
+import { runTests } from "./tests.ts";
 
 /**
  * External deterministic tools. This module may spawn tools, never git and
@@ -96,6 +97,13 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   runSemgrep(ctx);
   runGitleaks(ctx);
   runOsv(ctx);
+  // Tests execute the reviewed tree, so they run last and never change findings.
+  const tests = runTests(ctx);
 
-  return { findings, outcomes, notes };
+  return {
+    findings,
+    outcomes,
+    notes,
+    ...(tests === undefined ? {} : { tests }),
+  };
 }

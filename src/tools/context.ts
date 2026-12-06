@@ -1,7 +1,7 @@
 import type { ShadowConfig } from "../config.ts";
 import type { DiffFile } from "../git.ts";
 import type { Finding } from "../report.ts";
-import type { ExecResult, ToolName, ToolOutcome, ToolPaths } from "./types.ts";
+import type { ExecResult, ToolName, ToolOutcome, ToolOutcomeName, ToolPaths } from "./types.ts";
 
 /**
  * Everything a per-tool `runX(ctx)` runner needs. The runner owns the shared
@@ -23,6 +23,6 @@ export interface ToolContext {
   pinnedFailure(name: ToolName, command: string): string | undefined;
   accept(finding: Finding): boolean;
   record(outcome: ToolOutcome): void;
-  skip(name: ToolName, detail: string): void;
-  fail(name: ToolName, detail: string): void;
+  skip(name: ToolOutcomeName, detail: string): void;
+  fail(name: ToolOutcomeName, detail: string): void;
 }

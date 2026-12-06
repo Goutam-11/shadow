@@ -14,8 +14,11 @@ export {
   osvFindings,
   runTools,
   type RunToolsOptions,
+  type TestEvidence,
+  type TestStatus,
   type ToolName,
   type ToolOutcome,
+  type ToolOutcomeName,
   type ToolPaths,
   type ToolsResult,
 } from "./tools/index.ts";
