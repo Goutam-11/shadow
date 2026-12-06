@@ -2,7 +2,7 @@ import { readDiff } from "../git.ts";
 import { SYSTEM_PROMPT, buildUserPrompt } from "../prompt.ts";
 import { serialiseReport, sortFindings } from "../report.ts";
 import { runTools } from "../tools.ts";
-import { buildReport, dedupe, walkthroughFilesFor } from "./build.ts";
+import { buildReport, dedupe, testsRanFor, walkthroughFilesFor } from "./build.ts";
 import { diagramFor } from "./mermaid.ts";
 import { filterFindings, parseModelReview } from "./parse.ts";
 import type { ReviewDiagnostics, ReviewLocalOptions, ReviewLocalResult } from "./types.ts";
@@ -35,6 +35,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   const suppressed = new Set(options.suppress ?? []);
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);
   const attempted = tools.outcomes.filter((outcome) => outcome.status !== "skipped");
+  const testsRan = testsRanFor(tools.outcomes);
 
   if (diff.files.length === 0) {
     const report = buildReport({
@@ -48,6 +49,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       walkthroughFiles: [],
       diagram: diagramFor([], [], diff.skipped.length),
       risks: tools.notes,
+      testsRan,
       ...(options.target === undefined ? {} : { pr: options.target }),
     });
     const diagnostics: ReviewDiagnostics = {
@@ -138,6 +140,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         : diagramFor(diff.files, findings, diff.skipped.length),
     risks,
     assessment: parsed.walkthrough.assessment,
+    testsRan,
     ...(options.target === undefined ? {} : { pr: options.target }),
   });
 

@@ -10,6 +10,8 @@ export type {
   Confidence,
   EffortInput,
   Finding,
+  MergeRisk,
+  MergeRiskInput,
   ReportFormat,
   ReviewReport,
   Severity,
@@ -23,6 +25,7 @@ export {
   countSeverities,
   effortFor,
   findingId,
+  mergeRiskFor,
   sortFindings,
   verdictFor,
 } from "./formulas.ts";

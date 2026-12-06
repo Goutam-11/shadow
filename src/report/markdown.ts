@@ -19,6 +19,8 @@ function toMarkdown(report: ReviewReport): string {
       `${report.diff.filesSkipped.length} skipped` +
       (report.model === null ? " · deterministic tools only" : ` · \`${report.model.id}\``),
     "",
+    `**Merge risk: ${report.summary.risk}**`,
+    "",
     ...assessmentLines(report.walkthrough.assessment),
   ];
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { EffortInput, Finding, Severity, Verdict } from "./types.ts";
+import type { EffortInput, Finding, MergeRisk, MergeRiskInput, Severity, Verdict } from "./types.ts";
 
 /**
  * Pure formulas over findings: identity, counts, verdict, effort and order.
@@ -40,6 +40,24 @@ export function effortFor(input: EffortInput): 1 | 2 | 3 | 4 | 5 {
   const rounded = Math.floor(raw + 0.5);
   const clamped = Math.min(5, Math.max(1, rounded));
   return clamped as 1 | 2 | 3 | 4 | 5;
+}
+
+/**
+ * Deterministic merge-risk band, from pipeline state only — the model is never
+ * asked. A blocker alone is high; two blockers, or a blocker beside a security
+ * finding or a truncated file, is critical. Any security finding is high, a
+ * major or an unseen (truncated) file is moderate, and a skipped file, minor
+ * noise or a test run that never happened keeps an otherwise clean diff out of
+ * minimal. Display only: the check gate stays blocker-only.
+ */
+export function mergeRiskFor(input: MergeRiskInput): MergeRisk {
+  const { blocker, major, minor, nit } = input.counts;
+  const incomplete = input.securityFindings > 0 || input.truncatedFiles > 0;
+  if (blocker >= 2 || (blocker >= 1 && incomplete)) return "critical";
+  if (blocker >= 1 || major >= 3 || input.securityFindings > 0) return "high";
+  if (major >= 1 || input.truncatedFiles > 0) return "moderate";
+  if (input.skippedFiles > 0 || minor + nit > 0 || !input.testsRan) return "low";
+  return "minimal";
 }
 
 export function sortFindings(findings: readonly Finding[]): Finding[] {

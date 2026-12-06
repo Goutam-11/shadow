@@ -1251,6 +1251,7 @@ function reportWith(findings: Finding[]): ReviewReport {
       verdict: findings.some((finding) => finding.severity === "blocker") ? "request_changes" : "comment",
       oneLine: "test",
       effort: 1,
+      risk: "low",
       counts: { blocker: 0, major: 0, minor: 0, nit: 0 },
     },
     walkthrough: { files: [], diagram: "flowchart LR\n  A --> B", risks: [] },
