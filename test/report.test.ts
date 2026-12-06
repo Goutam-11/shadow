@@ -3,12 +3,16 @@ import {
   countSeverities,
   effortFor,
   findingId,
+  mergeRiskFor,
   renderWalkthrough,
   serialiseReport,
   verdictFor,
   type Finding,
+  type MergeRiskInput,
   type ReviewReport,
 } from "../src/report.ts";
+import type { DiffFile } from "../src/git.ts";
+import { buildReport } from "../src/review.ts";
 
 const finding: Finding = {
   id: "7c31a4e2",
@@ -44,6 +48,7 @@ const report: ReviewReport = {
     verdict: "comment",
     oneLine: "`os` imported but unused",
     effort: 1,
+    risk: "low",
     counts: { blocker: 0, major: 0, minor: 0, nit: 1 },
   },
   walkthrough: {
@@ -103,6 +108,81 @@ describe("report formulas", () => {
   });
 });
 
+describe("merge risk", () => {
+  const clean: MergeRiskInput = {
+    counts: { blocker: 0, major: 0, minor: 0, nit: 0 },
+    securityFindings: 0,
+    skippedFiles: 0,
+    truncatedFiles: 0,
+    testsRan: true,
+  };
+
+  test("minimal: nothing found, nothing skipped or truncated, tests ran", () => {
+    expect(mergeRiskFor(clean)).toBe("minimal");
+  });
+
+  test("low: minor noise, a skipped file, or no test run", () => {
+    expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, nit: 1 } })).toBe("low");
+    expect(mergeRiskFor({ ...clean, skippedFiles: 2 })).toBe("low");
+    expect(mergeRiskFor({ ...clean, testsRan: false })).toBe("low");
+  });
+
+  test("moderate: a major, or a truncated file the review did not fully see", () => {
+    expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, major: 1 } })).toBe("moderate");
+    expect(mergeRiskFor({ ...clean, truncatedFiles: 1 })).toBe("moderate");
+  });
+
+  test("high: a blocker, three majors, or any security-category finding", () => {
+    expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, blocker: 1 } })).toBe("high");
+    expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, major: 3 } })).toBe("high");
+    expect(mergeRiskFor({ ...clean, securityFindings: 1 })).toBe("high");
+  });
+
+  test("critical: two blockers, or one beside a security finding or truncation", () => {
+    expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, blocker: 2 } })).toBe("critical");
+    expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, blocker: 1 }, securityFindings: 1 })).toBe(
+      "critical",
+    );
+    expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, blocker: 1 }, truncatedFiles: 1 })).toBe(
+      "critical",
+    );
+  });
+});
+
+describe("buildReport risk wiring", () => {
+  const file: DiffFile = {
+    path: "src/bake.ts",
+    status: "modified",
+    additions: 1,
+    deletions: 0,
+    content: "",
+    ranges: [],
+    truncated: false,
+    keptLines: 1,
+    totalLines: 1,
+  };
+  const base = {
+    files: [file],
+    skipped: [],
+    truncated: [],
+    findings: [],
+    target: { headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
+    model: null,
+    oneLine: "clean",
+    walkthroughFiles: [],
+    diagram: "flowchart LR\n  A --> B",
+    risks: [],
+  };
+
+  test("a clean diff with a completed test run is minimal", () => {
+    expect(buildReport({ ...base, testsRan: true }).summary.risk).toBe("minimal");
+  });
+
+  test("the same clean diff without a test run is low", () => {
+    expect(buildReport({ ...base, testsRan: false }).summary.risk).toBe("low");
+  });
+});
+
 describe("serialisers", () => {
   test("json is the stable report shape", () => {
     expect(JSON.parse(serialiseReport(report, "json"))).toEqual(report);
@@ -116,6 +196,7 @@ describe("serialisers", () => {
     expect(markdown).toContain("src/bake.py:7");
     expect(markdown).toContain("ruff/F401");
     expect(markdown).toContain("bun.lockb (lockfile)");
+    expect(markdown).toContain("**Merge risk: low**");
     expect(markdown).toContain("**Assessment**");
     expect(markdown).toContain("- **Security:** none");
     expect(markdown.match(/```mermaid/g)?.length).toBe(1);
@@ -152,6 +233,7 @@ describe("walkthrough rendering", () => {
       ],
     });
 
+    expect(body).toContain("**Merge risk: low**");
     expect(body).toContain("**Assessment**");
     expect(body).toContain("- **Security:** none");
     expect(body).toContain("Why it matters");

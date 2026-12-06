@@ -64,6 +64,8 @@ describe("shadow review — phase 2", () => {
       expect(report.summary.verdict).toBe("request_changes");
       expect(report.summary.effort).toBeGreaterThanOrEqual(1);
       expect(report.summary.effort).toBeLessThanOrEqual(5);
+      // One blocker, no security finding, no truncation: display-only band.
+      expect(report.summary.risk).toBe("high");
       expect(report.summary.counts.blocker).toBe(1);
       expect(report.walkthrough.files).toHaveLength(3);
       expect(report.walkthrough.diagram).toContain("sequenceDiagram");

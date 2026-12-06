@@ -2,6 +2,7 @@ import type { DiffFile, SkippedFile, TruncatedFile } from "../git.ts";
 import {
   countSeverities,
   effortFor,
+  mergeRiskFor,
   verdictFor,
   type Finding,
   type ReviewReport,
@@ -32,6 +33,8 @@ export function buildReport(input: {
   diagram: string;
   risks: readonly string[];
   assessment?: readonly string[];
+  /** True only when a test runner completed; see `testsRanFor`. */
+  testsRan?: boolean;
 }): ReviewReport {
   const counts = countSeverities(input.findings);
   const effort = effortFor({
@@ -74,6 +77,13 @@ export function buildReport(input: {
       verdict: verdictFor(counts),
       oneLine: truncate(input.oneLine, 500),
       effort,
+      risk: mergeRiskFor({
+        counts,
+        securityFindings: input.findings.filter((finding) => finding.category === "security").length,
+        skippedFiles: input.skipped.length,
+        truncatedFiles: input.truncated.length,
+        testsRan: input.testsRan ?? false,
+      }),
       counts,
     },
     walkthrough: {
@@ -84,6 +94,15 @@ export function buildReport(input: {
     },
     findings: [...input.findings],
   };
+}
+
+/**
+ * Only a completed `tests` runner is evidence that tests ran; a skip or a
+ * crash is not. Structural input so this keeps working when P3 (#23) registers
+ * the runner in `ToolName`.
+ */
+export function testsRanFor(outcomes: readonly { name: string; status: string }[]): boolean {
+  return outcomes.some((outcome) => outcome.name === "tests" && outcome.status === "ok");
 }
 
 export function walkthroughFilesFor(files: readonly DiffFile[]): ReviewReport["walkthrough"]["files"] {

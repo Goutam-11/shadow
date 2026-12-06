@@ -6,6 +6,8 @@
 
 export type Severity = "blocker" | "major" | "minor" | "nit";
 export type Verdict = "request_changes" | "comment" | "clean";
+/** Deterministic triage band; never model output (P6). */
+export type MergeRisk = "minimal" | "low" | "moderate" | "high" | "critical";
 export type Category = "bug" | "security" | "perf" | "maintainability" | "style" | "docs" | "test";
 export type Confidence = "high" | "medium" | "low";
 
@@ -54,6 +56,8 @@ export interface ReviewReport {
     /** <= 500 chars: the verdict and the main reason. */
     oneLine: string;
     effort: 1 | 2 | 3 | 4 | 5;
+    /** Display only: the check gate stays blocker-only (D10). */
+    risk: MergeRisk;
     counts: Record<Severity, number>;
   };
   walkthrough: {
@@ -78,6 +82,17 @@ export interface EffortInput {
   touchesSecurity: boolean;
   touchesMigration: boolean;
   filesOutsideSrc: number;
+}
+
+/** Everything the merge-risk band may look at; all of it is pipeline state. */
+export interface MergeRiskInput {
+  counts: Record<Severity, number>;
+  /** Findings whose category is `security`, at any severity. */
+  securityFindings: number;
+  skippedFiles: number;
+  truncatedFiles: number;
+  /** Evidence that the repo's tests actually executed; a skip or crash is not. */
+  testsRan: boolean;
 }
 
 export interface WalkthroughDelta {

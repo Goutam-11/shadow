@@ -25,6 +25,8 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
         ? " · deterministic tools only"
         : ` · \`${report.model.id}\` · ${formatTokens(report.model.inputTokens)} in / ${formatTokens(report.model.outputTokens)} out`),
     "",
+    `**Merge risk: ${report.summary.risk}**`,
+    "",
   ];
 
   if (extras.delta !== undefined) lines.push(deltaLine(extras.delta), "");
