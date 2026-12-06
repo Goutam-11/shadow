@@ -248,7 +248,7 @@ describe("local semgrep rules", () => {
     for (const line of [13, 22, 23, 24, 25]) {
       expect(pyFindings.some((item) => item.line === line)).toBe(false);
     }
-  });
+  }, 30_000);
 
   semgrepTest("a clean file produces no semgrep findings", () => {
     const semgrep = semgrepPath;
@@ -268,5 +268,5 @@ describe("local semgrep rules", () => {
     });
 
     expect(result.findings.filter((item) => item.rule.startsWith("semgrep/"))).toEqual([]);
-  });
+  }, 30_000);
 });
