@@ -11,6 +11,7 @@ import { runRuff } from "./ruff.ts";
 import { runMypy } from "./mypy.ts";
 import { runSemgrep } from "./semgrep.ts";
 import { runGitleaks } from "./gitleaks.ts";
+import { runOsv } from "./osv.ts";
 import { runTests } from "./tests.ts";
 
 /**
@@ -95,6 +96,7 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   runMypy(ctx);
   runSemgrep(ctx);
   runGitleaks(ctx);
+  runOsv(ctx);
   // Tests execute the reviewed tree, so they run last and never change findings.
   const tests = runTests(ctx);
 

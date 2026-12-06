@@ -77,10 +77,23 @@ export function runSemgrep(ctx: ToolContext): void {
     if (lineNumber < 1) continue;
     const extra = isRecord(match.extra) ? match.extra : {};
     const message = typeof extra.message === "string" ? extra.message : checkId;
+    const metadata = isRecord(extra.metadata) ? extra.metadata : {};
+    // A rule opts into a report severity through metadata; the fallback is
+    // Semgrep's own ERROR/WARNING/INFO level. Never key this off the id: a
+    // rule rename must not change whether a finding gates the check.
+    const declared = metadata.shadow_severity;
     const severity: Severity =
-      extra.severity === "ERROR" ? "major" : extra.severity === "WARNING" ? "minor" : "nit";
+      declared === "blocker" || declared === "major" || declared === "minor" || declared === "nit"
+        ? declared
+        : extra.severity === "ERROR"
+          ? "major"
+          : extra.severity === "WARNING"
+            ? "minor"
+            : "nit";
     const category: Category =
-      checkId.includes("security") || checkId.includes("secret") ? "security" : "maintainability";
+      metadata.category === "security" || /security|secret|credential/.test(checkId)
+        ? "security"
+        : "maintainability";
     if (
       accept(
         makeFinding(

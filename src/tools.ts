@@ -7,8 +7,11 @@
  * concern and one module per tool.
  */
 export {
+  OSV_TARGET_BASENAMES,
   TOOL_NAMES,
   TOOL_PINS,
+  isOsvTarget,
+  osvFindings,
   runTools,
   type RunToolsOptions,
   type TestEvidence,

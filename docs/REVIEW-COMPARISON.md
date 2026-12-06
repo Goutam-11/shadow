@@ -88,11 +88,13 @@ score: §4.4 shows how unequal the "parity" rows are in depth.
 
 ### 3.2 Deterministic linters
 
-- **shadow**: seven pinned runners — `tsc`, `eslint`, `biome`, `ruff`, `mypy`, `semgrep`,
-  `gitleaks` — run on changed files with 90 s timeouts, and a finding is accepted only inside a
-  reviewed hunk. Semgrep is local-only with **four** rules (`eval`, `new Function`, `shell: true`,
-  dynamic exec); a crashed tool becomes a walkthrough note, never a failed review
-  (`src/tools/index.ts`, `.semgrep.yml`).
+- **shadow**: eight pinned runners — `tsc`, `eslint`, `biome`, `ruff`, `mypy`, `semgrep`,
+  `gitleaks`, `osv` — run on changed files with 90 s timeouts, and a finding is accepted only
+  inside a reviewed hunk. Semgrep is local-only with **fifteen** rules (eval, dynamic exec,
+  injection sinks, unsafe deserialisation, disabled TLS, hardcoded credentials); OSV maps
+  dependency CVEs from changed manifests/lockfiles when the pinned binary is installed and
+  skips with a note otherwise. A crashed tool becomes a walkthrough note, never a failed review
+  (`src/tools/`, `.semgrep.yml`).
 - **CodeRabbit**: **50+** third-party linters and security analysers, language-detected, run in
   sandboxed environments, with their findings passed to the review model as hints and shown in a
   collapsed **Tools** section ([tools overview](https://docs.coderabbit.ai/tools),
@@ -217,9 +219,9 @@ score: §4.4 shows how unequal the "parity" rows are in depth.
 
 ### 3.9 Security depth
 
-- **shadow**: `gitleaks` for secrets and four local Semgrep rules, plus a security lens in the
-  prompt. There is no SCA/dependency scanning, no IaC scanning, no data-flow analysis, and no
-  security-specific gate beyond a `security` finding that reaches `blocker`.
+- **shadow**: `gitleaks` for secrets, OSV for dependency CVEs when installed, and fifteen local
+  Semgrep rules, plus a security lens in the prompt. There is no IaC scanning, no data-flow
+  analysis, and no security-specific gate beyond a `security` finding that reaches `blocker`.
 - **CodeRabbit**: the broadest suite here. 50+ tools including Semgrep, OpenGrep, OSV-Scanner,
   Trivy, Checkov, TruffleHog, Betterleaks and oasdiff; a PR security review with reachability and
   exploitability badges; a Deep Scan over committed code; Security Architecture Review and blast
@@ -380,9 +382,9 @@ publish the number.
 | --- | --- | --- | --- | --- |
 | Context outside the diff | 3 lines per hunk; 400 rendered lines/file; 0 repo files | Full repo clone + code graph + vector index | +5/-1 lines per hunk, up to +10 to the enclosing function; `AGENTS.md` up to 500 lines | CR internal retrieval quality is not measurable from docs |
 | Model calls per review | 1 | Multi-agent; exact count not public | 1, plus up to 3 chunks if large-PR chunking is enabled | Chunking is partitioning, not critique |
-| Deterministic tools | 7 runners, 4 Semgrep rules | 50+ tools | 0 bundled; external reach/CI facts | Tool *count* is not coverage; rules matter more |
+| Deterministic tools | 8 runners, 15 Semgrep rules, OSV | 50+ tools | 0 bundled; external reach/CI facts | Tool *count* is not coverage; rules matter more |
 | Findings and inline noise | 20 model findings; 5 inline default, 20 hard cap | Not public; review profile controls volume | 6 findings default; inline where anchored | Different caps make "noise" incomparable |
-| Security | gitleaks + 4 Semgrep rules + prompt lens | 50+ incl. Semgrep, OSV, Trivy, TruffleHog, Checkov | Model security section + label; no bundled SAST | CR Deep Scan excludes dependency/SCA and SBOM |
+| Security | gitleaks + OSV + 15 local Semgrep rules + prompt lens | 50+ incl. Semgrep, OSV, Trivy, TruffleHog, Checkov | Model security section + label; no bundled SAST | CR Deep Scan excludes dependency/SCA and SBOM |
 | Memory | Marker SHA + finding hashes | Learnings DB + thread resolution + past PRs | Persistent finding state + dismissed threads | None of these are model training |
 | Test/app execution | None | Sandbox + Verify (browser/API) | None | shadow says so explicitly in every walkthrough |
 | Delta | One prior SHA, `fixed in` replies | Incremental + verified thread resolution | `-i`, per-commit, finding state | shadow cannot resolve threads; it only replies |
@@ -662,7 +664,7 @@ endpoint of the same page; the canonical page URL is linked.
 - [AGENTS.md](../AGENTS.md) — non-negotiables, traps, current state
 - `src/review/pipeline.ts` — single model call, tool evidence, validation
 - `src/prompt/index.ts` — system prompt, context limits, untrusted fencing
-- `src/tools/index.ts` — seven tool runners, hunk acceptance
+- `src/tools/index.ts` — eight tool runners, hunk acceptance
 - `src/action/publish.ts` — inline noise cap, check gate, delta replies
 - `src/config/index.ts` — defaults, including `budget.maxInlineComments` and `maxRequestsPerHour`
 
@@ -688,9 +690,11 @@ is absent.
 
 Other facts read from source, not inferred:
 
-- Seven runners: `tsc`, `eslint`, `biome`, `ruff`, `mypy`, `semgrep`, `gitleaks`.
-- Four local Semgrep rules: `shadow.no-eval`, `shadow.no-new-function`, `shadow.no-shell-true`,
-  `shadow.no-dynamic-exec`.
+- Eight runners: `tsc`, `eslint`, `biome`, `ruff`, `mypy`, `semgrep`, `gitleaks`, `osv`.
+- Fifteen local Semgrep rules: the four eval/shell rules plus exec string concatenation, SQL
+  concatenation (JS/TS and Python), `dangerouslySetInnerHTML`, path join with request input,
+  `pickle.loads`, unsafe `yaml.load`, disabled TLS verification (JS/TS and Python), and
+  hardcoded credentials (JS/TS and Python).
 - One model call in `src/review/pipeline.ts`; output cap 8,000 tokens; input budget 142,000
   tokens; 400 rendered lines per file; 3 context lines per hunk.
 - Finding caps: 20 model findings; inline default 5, hard cap 20.

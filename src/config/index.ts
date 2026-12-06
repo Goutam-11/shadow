@@ -36,6 +36,7 @@ export interface ShadowConfig {
     tests: TestSetting;
     /** Explicit test command; defaults to `bun test` / `pytest -q` by manifest. */
     testCommand?: string;
+    osv: ToolSetting;
   };
   budget: {
     maxRequestsPerHour: number;
@@ -72,7 +73,7 @@ type Leaf = { path: string[]; value: unknown };
 
 const TOP_LEVEL_KEYS = ["version", "model", "review", "tools", "budget"] as const;
 const REVIEW_KEYS = ["skipDrafts", "instructions", "ignore", "rules", "paths"] as const;
-const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks", "tests"] as const;
+const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks", "tests", "osv"] as const;
 const TOOL_KEYS_WITH_COMMAND = [...TOOL_KEYS, "testCommand"] as const;
 const BUDGET_KEYS = ["maxRequestsPerHour", "maxInlineComments"] as const;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -96,6 +97,7 @@ const DEFAULT_CONFIG: ShadowConfig = {
     gitleaks: "on",
     // Local runs stay fast and side-effect free; CI opts in with SHADOW_TESTS=auto.
     tests: "off",
+    osv: "auto",
   },
   budget: {
     maxRequestsPerHour: 40,

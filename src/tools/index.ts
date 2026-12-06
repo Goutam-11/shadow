@@ -15,3 +15,4 @@ export {
   type ToolsResult,
 } from "./types.ts";
 export { TOOL_PINS } from "./shared.ts";
+export { OSV_TARGET_BASENAMES, isOsvTarget, osvFindings, runOsv } from "./osv.ts";
