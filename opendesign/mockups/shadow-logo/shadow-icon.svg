@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t d">
+  <title id="t">shadow</title>
+  <desc id="d">A single amber eye in a black disc: the 16 px mark.</desc>
+  <circle cx="32" cy="32" r="30" fill="#000000"/>
+  <circle cx="32" cy="32" r="29" fill="none" stroke="#2a303b" stroke-width="1.2"/>
+  <path d="M14 32C20 21 44 18 52 28C56 33 54 40 47 44C35 50 20 44 15 37C12 33 12 33 14 32Z" fill="#f2b96e"/>
+  <ellipse cx="43" cy="33" rx="5" ry="8" fill="#000000"/>
+  <circle cx="27" cy="27" r="2.2" fill="#ffe9c9"/>
+  <path d="M14 32C20 21 44 18 52 28" fill="none" stroke="#000000" stroke-width="3.2" stroke-linecap="round"/>
+</svg>
