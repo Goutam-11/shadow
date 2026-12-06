@@ -11,6 +11,8 @@ import {
   type MergeRiskInput,
   type ReviewReport,
 } from "../src/report.ts";
+import type { DiffFile } from "../src/git.ts";
+import { buildReport } from "../src/review.ts";
 
 const finding: Finding = {
   id: "7c31a4e2",
@@ -144,6 +146,40 @@ describe("merge risk", () => {
     expect(mergeRiskFor({ ...clean, counts: { ...clean.counts, blocker: 1 }, truncatedFiles: 1 })).toBe(
       "critical",
     );
+  });
+});
+
+describe("buildReport risk wiring", () => {
+  const file: DiffFile = {
+    path: "src/bake.ts",
+    status: "modified",
+    additions: 1,
+    deletions: 0,
+    content: "",
+    ranges: [],
+    truncated: false,
+    keptLines: 1,
+    totalLines: 1,
+  };
+  const base = {
+    files: [file],
+    skipped: [],
+    truncated: [],
+    findings: [],
+    target: { headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
+    model: null,
+    oneLine: "clean",
+    walkthroughFiles: [],
+    diagram: "flowchart LR\n  A --> B",
+    risks: [],
+  };
+
+  test("a clean diff with a completed test run is minimal", () => {
+    expect(buildReport({ ...base, testsRan: true }).summary.risk).toBe("minimal");
+  });
+
+  test("the same clean diff without a test run is low", () => {
+    expect(buildReport({ ...base, testsRan: false }).summary.risk).toBe("low");
   });
 });
 
