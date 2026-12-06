@@ -186,10 +186,9 @@ rules:
       trust store or pin the expected certificate instead.
     patterns:
       - pattern-either:
-          - pattern: '... {..., rejectUnauthorized: false, ...}'
-          - pattern: '... {..., strictSSL: false, ...}'
-          - pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"'
-          - pattern: 'process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0"'
+          - pattern-regex: \brejectUnauthorized\s*:\s*false\b
+          - pattern-regex: \bstrictSSL\s*:\s*false\b
+          - pattern-regex: NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"\']0['"\']
     metadata:
       category: security
       confidence: HIGH
@@ -225,18 +224,19 @@ rules:
           - pattern: '$NAME: $VALUE'
       - metavariable-regex:
           metavariable: $NAME
-          regex: (?i)^["']?[a-z0-9_.-]*(password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)["']?$
+          regex: (?i)^["']?(?:[a-z0-9]+[_.-])*(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)["']?$
       - metavariable-pattern:
           metavariable: $VALUE
           language: javascript
           pattern: "..."
       - metavariable-regex:
           metavariable: $VALUE
-          regex: (?i)^["'](?![^"']*(?:example|placeholder|changeme|your[_-]|\.\.\.|x{4,}))[^"']{8,}["']$
+          regex: ^["'](?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|(?=[^"']*[a-z])(?=[^"']*[A-Z])(?=[^"']*[0-9])[A-Za-z0-9+/_=-]{20,})["']$
     metadata:
       category: security
       confidence: HIGH
       cwe: CWE-798
+      shadow_severity: blocker
 
   - id: shadow.hardcoded-credential-python
     languages: [python]
@@ -250,15 +250,16 @@ rules:
           - pattern: '$NAME: $VALUE'
       - metavariable-regex:
           metavariable: $NAME
-          regex: (?i)^["']?[a-z0-9_.-]*(password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)["']?$
+          regex: (?i)^["']?(?:[a-z0-9]+[_.-])*(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)["']?$
       - metavariable-pattern:
           metavariable: $VALUE
           language: python
           pattern: "..."
       - metavariable-regex:
           metavariable: $VALUE
-          regex: (?i)^["'](?![^"']*(?:example|placeholder|changeme|your[_-]|\.\.\.|x{4,}))[^"']{8,}["']$
+          regex: ^["'](?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|(?=[^"']*[a-z])(?=[^"']*[A-Z])(?=[^"']*[0-9])[A-Za-z0-9+/_=-]{20,})["']$
     metadata:
       category: security
       confidence: HIGH
       cwe: CWE-798
+      shadow_severity: blocker

@@ -138,6 +138,13 @@ describe("osvFindings", () => {
     expect(osvFindings(root, [], undefined)).toEqual([]);
     expect(osvFindings(root, [], { results: "nope" })).toEqual([]);
   });
+
+  test("a package outside the changed hunks is not anchored", () => {
+    const root = scratch();
+    // The name/version sit on lines 5-6; only the header lines changed.
+    const file = diffFile("package-lock.json", lockfile, [{ start: 1, end: 2 }]);
+    expect(osvFindings(root, [file], JSON.parse(osvJson))).toEqual([]);
+  });
 });
 
 describe("runOsv", () => {
@@ -228,6 +235,48 @@ describe("runOsv", () => {
 
     expect(result.findings.some((item) => item.rule.startsWith("osv/"))).toBe(false);
     expect(result.outcomes.find((item) => item.name === "osv")?.status).toBe("ok");
+  });
+
+  scripted("a database host on stdout does not downgrade a clean scan", () => {
+    const root = scratch();
+    write(root, "package-lock.json", lockfile);
+    const osv = fakeOsv(
+      root,
+      `echo '{"results":[],"experimental_config":{"database":"https://api.osv.dev"}}'\nexit 0`,
+    );
+
+    const result = runTools({
+      cwd: root,
+      files: [diffFile("package-lock.json", lockfile, [{ start: 6, end: 6 }])],
+      config: configFor(root),
+      paths: { osv },
+    });
+
+    expect(result.outcomes.find((item) => item.name === "osv")).toMatchObject({
+      status: "ok",
+      detail: "0 finding(s)",
+    });
+  });
+
+  scripted("a partial offline scan keeps its findings and says so", () => {
+    const root = scratch();
+    write(root, "package-lock.json", lockfile);
+    const osv = fakeOsv(
+      root,
+      `cat <<'JSON'\n${osvJson}\nJSON\necho "max retries exceeded: dial tcp: lookup api.osv.dev: no such host" >&2\nexit 127`,
+    );
+
+    const result = runTools({
+      cwd: root,
+      files: [diffFile("package-lock.json", lockfile, [{ start: 6, end: 6 }])],
+      config: configFor(root),
+      paths: { osv },
+    });
+
+    const outcome = result.outcomes.find((item) => item.name === "osv");
+    expect(outcome?.status).toBe("ok");
+    expect(outcome?.detail).toBe("1 finding(s) (database partially unavailable)");
+    expect(result.findings.filter((item) => item.rule.startsWith("osv/"))).toHaveLength(1);
   });
 
   scripted("an offline run is a clean skip, not a failure", () => {

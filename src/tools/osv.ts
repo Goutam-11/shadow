@@ -98,7 +98,7 @@ export function osvFindings(
       }
 
       const line = anchorLine(file, name, version);
-      if (line === 0) continue;
+      if (line === undefined) continue;
 
       const groups = (Array.isArray(entry.groups) ? entry.groups : []).filter(isRecord);
       const emitted = new Set<string>();
@@ -202,7 +202,7 @@ export function runOsv(ctx: ToolContext): void {
 
   // A network failure still prints `{"results":[]}` (status 127) on some
   // versions, so the stderr marker — not the JSON — decides offline.
-  const offline = looksOffline(`${result.stderr}\n${result.stdout}`);
+  const offline = looksOffline(result.stderr);
   const parsed = parseJson(result.stdout);
   if (!isRecord(parsed) || !Array.isArray(parsed.results)) {
     if (offline) {
@@ -233,13 +233,13 @@ export function runOsv(ctx: ToolContext): void {
   });
 }
 
-function anchorLine(file: DiffFile, name: string, version: string): number {
-  const candidates = packageLines(file.content, name, version);
-  if (candidates.length === 0) return 0;
-  const inHunk = candidates.find((line) =>
+function anchorLine(file: DiffFile, name: string, version: string): number | undefined {
+  // A dependency finding only exists when it can point at a changed line.
+  // Falling back outside the hunks would produce a finding the report cannot
+  // anchor and `accept` would silently drop.
+  return packageLines(file.content, name, version).find((line) =>
     file.ranges.some((range) => line >= range.start && line <= range.end),
   );
-  return inHunk ?? candidates[0] ?? 0;
 }
 
 /** Line candidates for a package, best anchor first. */
@@ -315,9 +315,11 @@ function fixedVersion(vulnerability: Record<string, unknown> | undefined): strin
   return undefined;
 }
 
-function looksOffline(output: string): boolean {
-  return /(?:max retries exceeded|no such host|connection refused|network is unreachable|proxyconnect|dial tcp|context deadline exceeded|tls handshake timeout|api\.osv\.dev)/i.test(
-    output,
+function looksOffline(stderr: string): boolean {
+  // Only stderr: the JSON on stdout can legitimately mention the database host,
+  // and that must not downgrade a successful zero-finding scan to a skip.
+  return /(?:max retries exceeded|no such host|connection refused|network is unreachable|proxyconnect|dial tcp|context deadline exceeded|tls handshake timeout)/i.test(
+    stderr,
   );
 }
 

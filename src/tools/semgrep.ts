@@ -78,15 +78,18 @@ export function runSemgrep(ctx: ToolContext): void {
     const extra = isRecord(match.extra) ? match.extra : {};
     const message = typeof extra.message === "string" ? extra.message : checkId;
     const metadata = isRecord(extra.metadata) ? extra.metadata : {};
-    // A hardcoded credential is a merge blocker, like a gitleaks hit; other
-    // security rules stay at the rule's declared severity.
-    const severity: Severity = /secret|credential/i.test(checkId)
-      ? "blocker"
-      : extra.severity === "ERROR"
-        ? "major"
-        : extra.severity === "WARNING"
-          ? "minor"
-          : "nit";
+    // A rule opts into a report severity through metadata; the fallback is
+    // Semgrep's own ERROR/WARNING/INFO level. Never key this off the id: a
+    // rule rename must not change whether a finding gates the check.
+    const declared = metadata.shadow_severity;
+    const severity: Severity =
+      declared === "blocker" || declared === "major" || declared === "minor" || declared === "nit"
+        ? declared
+        : extra.severity === "ERROR"
+          ? "major"
+          : extra.severity === "WARNING"
+            ? "minor"
+            : "nit";
     const category: Category =
       metadata.category === "security" || /security|secret|credential/.test(checkId)
         ? "security"
