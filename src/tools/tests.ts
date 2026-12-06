@@ -20,8 +20,14 @@ const MAX_OUTPUT_CHARS = 3_000;
  * Credentials and workflow control files are removed from the test child's
  * environment. Test code must not see the review token or edit later steps
  * through GITHUB_ENV/GITHUB_PATH.
+ *
+ * The explicit list covers what shadow reads and writes; the pattern is the
+ * backstop for `secrets: inherit` and CI-injected credentials under other
+ * names. The scrub stays name-based because an allowlist would break arbitrary
+ * suites that depend on their own CI environment; a secret deliberately
+ * exported under an unrelated name is therefore still visible to the tests.
  */
-const STRIPPED_ENV = new Set([
+const STRIPPED_ENV_KEYS = new Set([
   "GITHUB_TOKEN",
   "GH_TOKEN",
   "OPENCODE_API_KEY",
@@ -34,6 +40,7 @@ const STRIPPED_ENV = new Set([
   "GITHUB_STATE",
   "GITHUB_STEP_SUMMARY",
 ]);
+const SECRET_ENV_KEY = /(TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|APP_ID|CREDENTIAL)/i;
 
 interface DetectedCommand {
   command: string;
@@ -82,6 +89,8 @@ export function runTests(ctx: ToolContext): TestEvidence | undefined {
     ctx.skip("tests", `${detection.detected.command} not installed`);
     return undefined;
   }
+  // The argv path reports a missing runner as ENOENT above; only an explicit
+  // shell command can come back as exit 127. Both are a clean skip.
   if (!result.timedOut && result.status === 127 && explicit !== "") {
     ctx.skip("tests", `test command not found: ${firstLine(result.stderr || result.stdout)}`);
     return undefined;
@@ -93,8 +102,12 @@ export function runTests(ctx: ToolContext): TestEvidence | undefined {
     return undefined;
   }
 
-  const output = tail(`${result.stdout}\n${result.stderr}`);
-  const counts = countTests(output);
+  // Counts come from the full output; only the prompt copy is bounded. Bun and
+  // pytest put their summary last, but a verbose suite can push it past the
+  // tail, so parsing the untruncated text is the safe order.
+  const rawOutput = `${result.stdout}\n${result.stderr}`;
+  const counts = countTests(rawOutput);
+  const output = tail(rawOutput);
   const status = testStatus(result);
   const summary =
     status === "crashed"
@@ -132,7 +145,7 @@ export function testSetting(env: NodeJS.ProcessEnv, configured: TestSetting): Te
 export function testEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(base)) {
-    if (STRIPPED_ENV.has(key) || value === undefined) continue;
+    if (STRIPPED_ENV_KEYS.has(key) || SECRET_ENV_KEY.test(key) || value === undefined) continue;
     env[key] = value;
   }
   return env;
@@ -161,9 +174,17 @@ function testStatus(result: ExecResult): TestStatus {
   return result.status === 0 ? "passed" : "failed";
 }
 
+/**
+ * Bun exits 1 with a "Tests need ..." banner when it finds no test files;
+ * pytest exits 5 with "no tests ran". Gate on those exit codes and anchored
+ * lines so a real failure whose own output prints the phrase is not swallowed.
+ */
 function isNoTests(result: ExecResult): boolean {
   const output = `${result.stdout}\n${result.stderr}`;
-  return /Tests need .*\.test|No tests found|no tests ran/i.test(output);
+  if (result.status === 5) return /^no tests (?:ran|collected)\b/im.test(output);
+  if (result.status !== 1) return false;
+  if (/^\s*\((?:pass|fail)\)\s/m.test(output)) return false;
+  return /^Tests need .*\.test/m.test(output) || /^No tests found\b/m.test(output);
 }
 
 export function countTests(output: string): { passed: number; failed: number } {

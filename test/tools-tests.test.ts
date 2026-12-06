@@ -177,6 +177,50 @@ describe("test-execution evidence", () => {
     expect(result.tests).toBeUndefined();
   });
 
+  test("a failure that mentions 'no tests ran' is not swallowed", () => {
+    const root = scratch();
+    packageJson(root);
+    write(
+      root,
+      "phrase.test.ts",
+      [
+        'import { expect, test } from "bun:test";',
+        'test("fails and mentions the phrase", () => {',
+        '  console.log("no tests ran");',
+        '  expect(1).toBe(2);',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const config = configFor(root);
+    config.tools.tests = "auto";
+
+    const result = runTools({ cwd: root, files: [changedFile()], config, env: cleanEnv() });
+
+    const outcome = result.outcomes.find((item) => item.name === "tests");
+    expect(outcome?.status).toBe("failed");
+    expect(outcome?.detail).toContain("1 failed");
+    expect(result.tests?.status).toBe("failed");
+  });
+
+  test("counts are parsed from the full output, not the prompt tail", () => {
+    const root = scratch();
+    packageJson(root);
+    const config = configFor(root);
+    config.tools.tests = "auto";
+    config.tools.testCommand =
+      "printf ' 7 pass\\n 2 fail\\n'; head -c 4000 /dev/zero | tr '\\0' x; exit 1";
+
+    const result = runTools({ cwd: root, files: [changedFile()], config, env: cleanEnv() });
+
+    expect(result.tests?.status).toBe("failed");
+    expect(result.tests?.passed).toBe(7);
+    expect(result.tests?.failed).toBe(2);
+    expect(result.tests?.summary).toBe("2 failed, 7 passed");
+    expect(result.tests?.output).toContain("[output truncated]");
+    expect(result.tests?.output).not.toContain("7 pass");
+  });
+
   test("a crashed test command is a note, not a gate failure", () => {
     const root = scratch();
     packageJson(root);
@@ -225,6 +269,8 @@ describe("test-execution evidence", () => {
         GITHUB_TOKEN: "ghs_review-token",
         GH_TOKEN: "ghs_review-token",
         OPENCODE_API_KEY: "sk-model-key",
+        SHADOW_APP_ID: "123456",
+        NPM_TOKEN: "npm_unrelated-secret",
         GITHUB_ENV: "/tmp/should-not-be-writable",
       },
     });
@@ -237,5 +283,10 @@ describe("test-execution evidence", () => {
     expect(seen).not.toContain("ghs_review-token");
     expect(seen).not.toContain("sk-model-key");
     expect(seen).not.toContain("GITHUB_ENV");
+    // The name pattern is the backstop for `secrets: inherit`.
+    expect(seen).not.toContain("SHADOW_APP_ID");
+    expect(seen).not.toContain("123456");
+    expect(seen).not.toContain("NPM_TOKEN");
+    expect(seen).not.toContain("npm_unrelated-secret");
   });
 });
