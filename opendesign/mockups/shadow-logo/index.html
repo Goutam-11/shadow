@@ -3,112 +3,341 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>shadow — mark</title>
+  <title>shadow — brand sheet</title>
   <style>
     :root {
-      --ink: #161b22;
-      --muted: #57606a;
+      --paper: #ffffff;
+      --wash: #f6f8fa;
       --line: #d0d7de;
-      --paper: #f6f8fa;
-      --amber: #f0b35b;
+      --ink: #1f2328;
+      --muted: #59636e;
       --night: #0d1117;
+      --night-2: #151b23;
+      --night-line: #30363d;
+      --amber: #eaa95f;
+      --signal: #f2b96e;
+      --highlight: #ffe9c9;
     }
     * { box-sizing: border-box; }
+    html { background: var(--paper); }
     body {
       margin: 0;
-      font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
       color: var(--ink);
-      background: #fff;
+      background: var(--paper);
+      font-family: "IBM Plex Sans", "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    header {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      padding: 32px 40px;
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 40px; }
+    header.masthead {
       border-bottom: 1px solid var(--line);
+      padding: 34px 0 28px;
     }
-    header img { width: 56px; height: 56px; }
-    header h1 { margin: 0; font-size: 30px; letter-spacing: -1.2px; }
-    header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-    main { padding: 32px 40px 56px; max-width: 980px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .masthead .wrap { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; }
+    .brand { display: flex; align-items: center; gap: 18px; }
+    .brand img { width: 64px; height: 64px; display: block; }
+    h1 {
+      margin: 0;
+      font-size: 42px;
+      line-height: .95;
+      letter-spacing: -2px;
+      font-weight: 600;
+    }
+    .brand p, .meta {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .meta { text-align: right; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+
+    main { padding: 44px 0 80px; }
+    section { margin-bottom: 56px; }
+    h2 {
+      margin: 0 0 16px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
     .panel {
       border: 1px solid var(--line);
-      padding: 28px;
-      min-height: 250px;
+      min-height: 300px;
+      padding: 34px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
-    .panel.dark { background: var(--night); border-color: #30363d; color: #e6edf3; }
-    .row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-    .row img { display: block; }
-    .size { color: var(--muted); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .dark .size { color: #8b949e; }
-    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.4px; color: var(--muted); margin: 34px 0 12px; }
-    .swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-    .swatch { border: 1px solid var(--line); padding: 10px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .chip { height: 44px; margin-bottom: 8px; border: 1px solid rgba(0,0,0,.08); }
-    ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.8; }
-    .wordmark { font-size: 42px; font-weight: 600; letter-spacing: -2px; }
+    .panel.dark {
+      background: var(--night);
+      border-color: var(--night-line);
+      color: #e6edf3;
+    }
+    .panel .lockup { display: flex; align-items: center; gap: 24px; }
+    .panel .lockup img { width: 148px; height: 148px; display: block; }
+    .wordmark { font-size: 46px; font-weight: 600; letter-spacing: -2.4px; line-height: 1; }
+    .panel .caption { font-size: 13px; color: var(--muted); line-height: 1.6; }
+    .panel.dark .caption { color: #8b949e; }
+    .panel .caption code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12px; }
+
+    .tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .tier {
+      border: 1px solid var(--line);
+      padding: 28px;
+      display: grid;
+      grid-template-columns: 128px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    .tier .art {
+      width: 128px;
+      height: 128px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--wash);
+      border: 1px solid var(--line);
+    }
+    .tier .art.dark { background: var(--night); border-color: var(--night-line); }
+    .tier .art img { display: block; }
+    .tier h3 { margin: 0 0 6px; font-size: 19px; letter-spacing: -.3px; }
+    .tier p { margin: 0 0 10px; font-size: 14px; line-height: 1.65; color: var(--muted); }
+    .tier .spec {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+      font-size: 12px;
+      color: var(--ink);
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+      margin-top: 14px;
+    }
+    .tier .spec span { color: var(--muted); }
+
+    .sizes { border: 1px solid var(--line); padding: 26px 28px 22px; overflow-x: auto; }
+    .size-row { display: flex; align-items: flex-start; gap: 40px; padding: 10px 0 26px; min-height: 150px; }
+    .size-row + .size-row { border-top: 1px solid var(--line); padding-top: 24px; }
+    .size { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; flex: 0 0 auto; }
+    .size img { display: block; }
+    .size-small { display: flex; align-items: flex-end; gap: 40px; }
+    .size .label {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: .4px;
+    }
+    .size.big .label { color: var(--ink); }
+    .size-note { font-size: 12px; color: var(--muted); margin: 0; line-height: 1.6; }
+
+    .proof { border: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; }
+    .proof-item { padding: 26px 28px; display: flex; align-items: center; gap: 22px; }
+    .proof-item + .proof-item { border-left: 1px solid var(--line); }
+    .proof-px { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 0 0 auto; }
+    .proof-px .px16 { width: 16px; height: 16px; image-rendering: pixelated; display: block; }
+    .proof-px .cap { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 10px; color: var(--muted); }
+    .px16-zoom { width: 128px; height: 128px; image-rendering: pixelated; display: block; border: 1px solid var(--line); flex: 0 0 auto; }
+    .proof-copy { font-size: 13px; line-height: 1.6; }
+    .proof-copy strong { display: block; font-size: 14px; margin-bottom: 2px; }
+    .proof-copy span { color: var(--muted); }
+
+    .swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .swatch { border: 1px solid var(--line); padding: 10px; }
+    .swatch .chip { height: 72px; border: 1px solid rgba(0,0,0,.12); margin-bottom: 10px; }
+    .swatch .name { font-size: 13px; font-weight: 600; }
+    .swatch .hex, .swatch .use {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .swatch .use { font-family: inherit; font-size: 12px; }
+
+    .cols { display: grid; grid-template-columns: 1.15fr .85fr; gap: 20px; }
+    .box { border: 1px solid var(--line); padding: 28px; }
+    .box h3 { margin: 0 0 14px; font-size: 16px; letter-spacing: -.2px; }
+    .box ol, .box ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+    .box li strong { color: var(--ink); font-weight: 600; }
+    .box code, .rule code {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+      font-size: 12px;
+      background: var(--wash);
+      border: 1px solid var(--line);
+      padding: 1px 5px;
+    }
+    .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+    .rules .rule { border-top: 1px solid var(--line); padding: 12px 0; font-size: 14px; line-height: 1.65; }
+    .rules .rule strong { display: block; font-size: 13px; }
+    .rules .rule span { color: var(--muted); }
+
+    table.assets { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.assets th, table.assets td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    table.assets th { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+    table.assets td:first-child { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12px; white-space: nowrap; }
+    table.assets td:nth-child(2), table.assets td:nth-child(3) { white-space: nowrap; color: var(--muted); }
+
+    footer { border-top: 1px solid var(--line); padding: 22px 0 40px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+
+    @media (max-width: 860px) {
+      .wrap { padding: 0 20px; }
+      .hero, .tiers, .cols { grid-template-columns: 1fr; }
+      .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .rules { grid-template-columns: 1fr; }
+      .masthead .wrap { align-items: flex-start; flex-direction: column; }
+      .meta { text-align: left; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <img src="shadow-mark.svg" alt="">
-    <div>
-      <h1>shadow</h1>
-      <p>Personal pull-request reviewer · mark and usage</p>
+  <header class="masthead">
+    <div class="wrap">
+      <div class="brand">
+        <img src="shadow-mark.svg" alt="">
+        <div>
+          <h1>shadow</h1>
+          <p>Brand sheet · the hooded watcher</p>
+        </div>
+      </div>
+      <p class="meta">v1 · 2026-12-06<br>assets/shadow-mark.svg</p>
     </div>
   </header>
 
-  <main>
-    <div class="grid">
-      <section class="panel">
-        <div class="row">
-          <img src="shadow-mark.svg" width="96" height="96" alt="">
+  <main class="wrap">
+    <section class="hero" aria-label="The mark on light and dark">
+      <div class="panel">
+        <div class="lockup">
+          <img src="shadow-mark.svg" alt="shadow mark">
           <span class="wordmark">shadow</span>
         </div>
-        <div class="row">
-          <img src="shadow-mark.svg" width="32" height="32" alt=""><span class="size">32</span>
-          <img src="shadow-mark.svg" width="16" height="16" alt=""><span class="size">16</span>
-        </div>
-      </section>
-      <section class="panel dark">
-        <div class="row">
-          <img src="shadow-mark.svg" width="96" height="96" alt="">
+        <p class="caption">README header · 56 px minimum · <code>assets/shadow-mark.svg</code></p>
+      </div>
+      <div class="panel dark">
+        <div class="lockup">
+          <img src="shadow-mark.svg" alt="">
           <span class="wordmark">shadow</span>
         </div>
-        <div class="row">
-          <img src="shadow-mark.svg" width="32" height="32" alt=""><span class="size">32</span>
-          <img src="shadow-mark.svg" width="16" height="16" alt=""><span class="size">16</span>
+        <p class="caption">The same file on the dark surface. The disc is black; the ring and the amber carry the edge.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="tiers-h">
+      <h2 id="tiers-h">Two tiers</h2>
+      <div class="tiers">
+        <article class="tier">
+          <div class="art dark"><img src="shadow-mark.svg" width="112" height="112" alt=""></div>
+          <div>
+            <h3>The watcher</h3>
+            <p>The mascot. A hooded profile, a single amber eye, the cowl drawn as a crescent. This is the brand face.</p>
+            <p class="spec">README · brand sheet · GitHub App avatar<br><span>56 px and up · 512 PNG for the avatar</span></p>
+          </div>
+        </article>
+        <article class="tier">
+          <div class="art dark"><img src="shadow-icon.svg" width="64" height="64" alt=""></div>
+          <div>
+            <h3>The eye</h3>
+            <p>The 16 px mark. One eye, one pupil, one highlight, no folds. The mascot's eye simplified until it survives a comment header.</p>
+            <p class="spec">Walkthrough header · check icon<br><span>16 px native · scales to 512 without blur</span></p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="proof-h">
+      <h2 id="proof-h">16 px proof</h2>
+      <div class="proof">
+        <div class="proof-item">
+          <div class="proof-px"><img class="px16" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQEAYAAABPYyMiAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAAAAAAAAPlDu38AAAAJcEhZcwAAAGAAAABgAPBrQs8AAAAHdElNRQfqDAYKERo4vH8lAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTEyLTA2VDEwOjE0OjM2KzAwOjAwhBrENAAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMi0wNlQxMDoxNDozNiswMDowMPVHfIgAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTItMDZUMTA6MTc6MjYrMDA6MDCFz+bKAAAHMUlEQVRIxzXU+VtU1wGH8e85996ZuTMMCLKNyg7uYlxR4o6IIYpbjK0xkUrj0kYxqY9LS4yJKyo0Wh9NrZo+IS5Pk2pcStz3BJeaoCIqIttEQUYFh5k7y73nnP7SvH/D53kJ/l+XZ/EtPdZClSZJOyU3fE/qmjx1M4HYQFd7Qk3ibG2377Dv/NQBZCs/bcwZf0Oc4dOCOYkvxLv8grCSR7wz3sKlxn10nxQtN5+7Y22wzQ7LO3KkOc2ZXaPXXY3LTtrc+1uABdhG4xBU+oj0oOPgg+N+XHn37lAdJ+O2pRlAT96vMaNcsYUPigqNmz/3ZKfNEXNiJ9zx9cpK3hb/LxY3/EH6g+4mIfqmdO+VMkiIOKVbXeJhISKGRh7t8rkQ6hYrC53HvjSvtdTY7lR5wvLDq2My53XrLQaEjQpTNjr2xy1K2wV0GRYf0X0aVJlKdBwthc/WGlJt/70S1Rzy5B9Oz6pmy0Z5ELf/uf/QO72fRFaYq4KrxXhlA5oa1j0v0yUwLV2XuBOSGCTvFRZArbLtsawAMw9R59ru0/zAes+athl94P7G07XNtfNc00ePC6va4qMSQlLG9Qtfz9y325+6cvUiQsOkTuZ6ICwsfGZkQn4EnrCk4O0v+mSlvXbZ0ct8ufWZV5dWQXu0oLlUuwQrfDgkxgI4LmaJRkByyznyDcA/wbdIcwDogT/iEhD+NDTHegI+HtBuPA+F2tCn5WVbZqDa1mZ3htf8Ybh7Q/sg18B9bilmadekJG/iQW2i9xOt5G8dr32cdDGsrcup1LKukyOOQfvvF/UXOxywevd6qzxfAv59vg7vGwAmYSZpBBSH0s1UALAHTBgGECwJugMqIK2STslhUNKcjhshs+CTg2Qr+6fcxTWufbq3Iu2vUdExu+LnnyyUlAOm29bm/LXiPM/UP5yz5zedR65IGE0W1dc+H20sh/Kw3NmvbT8QSPV7tGuAyMK/UQKoM9Wxtq8B8oqW0osA5pN6DAOwgD8Lfg+8Wt02z5UBOD96Jr/oBUVR5B1KMeAe45V8gc45pIU20AFPf5JMZ02L1FFFF02V9BNR1uNupBG+3+4Eu37rMfdUgmrTtTXaFMD4wFimTwRof1pJAWAEuYIZAC/jt1gt0KG1n3meBySqUSnmWKCj1dvPfw4IPjay8TbgOx9U2WIwfZs+KxhCHFKxDNNXZLyMm+QemZWQziLEELEdaLW/Sg5kQjJSWD1PB6RC6Yz8BqC8NC02vweAiKGCA/wA78k54Glxl78sAYIZAUV7E6i+2ZDrewuwtqrtajFATPSRngT4bYEKfzIkHMZpbAJECd/DU+M3UnKTXCBnsNt/Q4/mRwFRyqRgNRBn7gTSBPg3+Qf7dgLERJLIZED+UZliigeCVwJ3tPUAi2SXjTxAflfJNVcAtmG22tACwPrI3F+pA8hK0ZW5ASxEqtgOwAIrIgAsIH/CZr5XphY6lu5wTifbMZH07Xv63tLGmHYdbGxEenSsC1LjStcYNR3QlgSesumAeCje5DWA6bh5l/UuYPqdKdEyHuAn+SW2BrAXWT6gA4EADRzyOQEUiYciEsA0WABwlOEc0UGlKqlCTm4KofJ1OVO5d3YkWUW/IjV8PmJhoA6Spzq4nmQAIg+T6VnAKDZMRh4QmODP17YA/i2+j71bAXaGbWZ1AKLwGW0A9D1Mx1AgdHjIkpAsgFF+SuT8+ltQaYx8VQkRx8yzzO9Yr1z8npoem9dZ5h65LsfL+cqZ6vl+v76M5QC+/v4T/jxofDejxhDA+p3tWsgCQN1t3RMyA5Afy6PkQwAbzo7rgwGRLgaKZCAYyX+gvwCBSXouDwC8nk/iJdAQikRkA+bOlkRr8f0SNdY23d7wTSl9scWV3RJT/x85Q1aUE1vLOg22u6xz/e76pc+KvS9hDS4zCsUxaLSDmmh/gJygQXoUkEco7eYfAKlWmqe0API85aGyEzC9b+5r6Q/wFSKL10AzLVcypCmwKmWmr1Wn36MGrOPtwc2dn15wTqhdXVsqdX49+qzjJmCuMh2Qy+4d9I7w5xq7yEA305L0juEFLIcvYRbZzgvYDhYPYCSySS4YKzTMhguUvcOoIQAezbJYTzASR2dLtaDqQQtVT0ORXqeV5Ce/hplSN0vlxsERP0c6Y1/t3G9xqZrtZ/455fnMzj6DGrjgvxZ420hGOcJE1oYfpVvSOlKwcAJdTFYQx90LBjE26Se5XUzlCawKksWtVllTAbpSOi+lAcIqKrkZEiknq9HBo30r9PcE7jaRbxVqLVxYYElVt6sPNpz2FLmvtlUYCWyycV2/CJX8qiO8JXKDowIq0UkUCYVP/0uQGp8Cyt9NMUprYh/xvpgqXFNdIkUkiA+zRptGmv2WzATOpzArOwturDIU3dFolX6RkqWwc07YkY6G70LV5eYe5vUNJ7xFvnbfCIBeJb8lyVBf3HNFP1kL3/8AcWJIAgbYuGAAAAAASUVORK5CYII=" width="16" height="16" alt=""><span class="cap">16 px</span></div>
+          <img class="px16-zoom" src="data:image/png;base64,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" width="128" height="128" alt="">
+          <div class="proof-copy"><strong>Mascot</strong><span>At 16 px the profile is a dark disc. That is why the eye exists.</span></div>
         </div>
-      </section>
-    </div>
+        <div class="proof-item">
+          <div class="proof-px"><img class="px16" src="data:image/png;base64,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" width="16" height="16" alt=""><span class="cap">16 px</span></div>
+          <img class="px16-zoom" src="data:image/png;base64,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" width="128" height="128" alt="">
+          <div class="proof-copy"><strong>Eye</strong><span>At 16 px it still reads as an eye: amber almond, dark pupil, one catchlight.</span></div>
+        </div>
+      </div>
+      <p class="size-note" style="margin-top:12px">In each pair, left is the actual 16 px render and right is the same file at 8× nearest-neighbour. This is the check that decides the icon tier.</p>
+    </section>
 
-    <h2>Idea</h2>
-    <ul>
-      <li>An eclipse: a dark disc with a warm crescent — the shadow is the point.</li>
-      <li>One bright edge is the finding; the dark body is the review. No lens, no magnifier, no checkmark.</li>
-      <li>Works at 16 px in a GitHub comment and at 56 px in the README. The mark alone carries the brand; the wordmark is lowercase and quiet.</li>
-      <li>Reads on light and dark surfaces because the crescent and the ring are both mid-tone.</li>
-      <li>No gradients, no emoji, no dependency on a proprietary font for the mark.</li>
-    </ul>
+    <section aria-labelledby="sizes-h">
+      <h2 id="sizes-h">Size test — actual pixels</h2>
+      <div class="sizes">
+        <div class="size-row">
+          <div class="size big"><img src="shadow-mark.svg" width="512" height="512" alt="Mascot at 512 px"><span class="label">512 · mascot</span></div>
+          <div class="size-small">
+          <div class="size"><img src="shadow-mark.svg" width="56" height="56" alt=""><span class="label">56</span></div>
+          <div class="size"><img src="shadow-mark.svg" width="24" height="24" alt=""><span class="label">24</span></div>
+          <div class="size"><img src="shadow-mark.svg" width="16" height="16" alt=""><span class="label">16</span></div>
+          </div>
+        </div>
+        <div class="size-row">
+          <div class="size big"><img src="shadow-icon.svg" width="512" height="512" alt="Eye icon at 512 px"><span class="label">512 · eye</span></div>
+          <div class="size-small">
+          <div class="size"><img src="shadow-icon.svg" width="56" height="56" alt=""><span class="label">56</span></div>
+          <div class="size"><img src="shadow-icon.svg" width="24" height="24" alt=""><span class="label">24</span></div>
+          <div class="size"><img src="shadow-icon.svg" width="16" height="16" alt=""><span class="label">16</span></div>
+          </div>
+        </div>
+        <p class="size-note">The mascot is not used below 56 px. At 16 px it collapses into a dark disc; the eye is the 16 px tier. Both files are resolution-independent SVG; the 512 PNG is the avatar raster.</p>
+      </div>
+    </section>
 
-    <h2>Colour</h2>
-    <div class="swatches">
-      <div class="swatch"><div class="chip" style="background:#161b22"></div>ink · #161b22</div>
-      <div class="swatch"><div class="chip" style="background:#f0b35b"></div>signal · #f0b35b</div>
-      <div class="swatch"><div class="chip" style="background:#8b949e"></div>ring · #8b949e</div>
-    </div>
+    <section aria-labelledby="colour-h">
+      <h2 id="colour-h">Colour</h2>
+      <div class="swatches">
+        <div class="swatch"><div class="chip" style="background:#000000"></div><div class="name">Badge</div><div class="hex">#000000</div><div class="use">The disc; the pupil.</div></div>
+        <div class="swatch"><div class="chip" style="background:#0a0c12"></div><div class="name">Night</div><div class="hex">#0a0c12</div><div class="use">Figure base; the cloak.</div></div>
+        <div class="swatch"><div class="chip" style="background:#1c2029"></div><div class="name">Slate</div><div class="hex">#1c2029</div><div class="use">Hood folds; the second dark plane.</div></div>
+        <div class="swatch"><div class="chip" style="background:#2a303b"></div><div class="name">Ring</div><div class="hex">#2a303b</div><div class="use">The badge rim.</div></div>
+        <div class="swatch"><div class="chip" style="background:#7a5739"></div><div class="name">Copper</div><div class="hex">#7a5739</div><div class="use">Amber shadow; the eye socket.</div></div>
+        <div class="swatch"><div class="chip" style="background:#eaa95f"></div><div class="name">Amber</div><div class="hex">#eaa95f</div><div class="use">The cowl rim and the face edge.</div></div>
+        <div class="swatch"><div class="chip" style="background:#f2b96e"></div><div class="name">Signal</div><div class="hex">#f2b96e</div><div class="use">The eye; the one thing that looks back.</div></div>
+        <div class="swatch"><div class="chip" style="background:#ffe9c9"></div><div class="name">Catchlight</div><div class="hex">#ffe9c9</div><div class="use">The highlight; use once, never as a fill.</div></div>
+      </div>
+    </section>
 
-    <h2>Usage</h2>
-    <ul>
-      <li>Comment and README: mark plus the word <code>shadow</code>; never stretch, recolour or add a glow.</li>
-      <li>Minimum size 16 px; clear space equal to the disc radius on every side.</li>
-      <li>The GitHub author is <code>github-actions[bot]</code> by design (D24). The mark and the heading do the branding; the account name is not a logo.</li>
-    </ul>
+    <section aria-labelledby="rules-h">
+      <h2 id="rules-h">Usage</h2>
+      <div class="cols">
+        <div class="box">
+          <h3>Rules</h3>
+          <div class="rules">
+            <div class="rule"><strong>Clear space</strong><span>At least ⅛ of the badge diameter on every side. Nothing enters the disc.</span></div>
+            <div class="rule"><strong>Minimum sizes</strong><span>Mascot 56 px, eye 16 px. Never squeeze the mascot into the 16 px slot.</span></div>
+            <div class="rule"><strong>Do not recolour</strong><span>The palette is fixed. No tinting, no duotone, no glow, no drop shadow.</span></div>
+            <div class="rule"><strong>Do not distort</strong><span>Scale uniformly. No stretch, rotate, crop or outline.</span></div>
+            <div class="rule"><strong>Do not trace a third party</strong><span>The mark is original: generated by the owner, then vector-traced. It is not an existing anime character.</span></div>
+            <div class="rule"><strong>Identity is not the logo</strong><span>The check is still named <code>shadow</code>; the App is still <code>shadow-sama[bot]</code> (slug <code>shadow-sama-bot</code>).</span></div>
+          </div>
+        </div>
+        <div class="box">
+          <h3>GitHub App avatar</h3>
+          <ol>
+            <li>Open <strong>GitHub → Settings → Developer settings → GitHub Apps</strong>.</li>
+            <li>Edit the <strong>shadow-sama[bot]</strong> App, then <strong>Display information</strong>.</li>
+            <li>Upload <code>assets/shadow-mark.png</code> (512 × 512).</li>
+            <li>Save. The avatar is uploaded by the owner in the App settings; the workflow never uploads it.</li>
+          </ol>
+          <p class="size-note" style="margin-top:16px">The 512 PNG is the same artwork as the SVG with a transparent outside the disc. GitHub crops it to a circle, so the ring is the edge.</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="assets-h">
+      <h2 id="assets-h">Assets</h2>
+      <table class="assets">
+        <thead><tr><th>Path</th><th>Format</th><th>Size</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td>assets/shadow-mark.svg</td><td>SVG</td><td>12.9 KB</td><td>README header, brand sheet, any vector surface at 56 px or larger</td></tr>
+          <tr><td>assets/shadow-mark.png</td><td>PNG · 512²</td><td>85 KB</td><td>GitHub App avatar (uploaded by the owner)</td></tr>
+          <tr><td>assets/shadow-icon.svg</td><td>SVG</td><td>0.7 KB</td><td>Walkthrough brand line and check icon at 16 px</td></tr>
+          <tr><td>opendesign/mockups/shadow-logo/index.html</td><td>HTML</td><td>—</td><td>This brand sheet</td></tr>
+        </tbody>
+      </table>
+      <p class="size-note" style="margin-top:14px">There is no <code>DESIGN.md</code>. This sheet is the brand artifact; the product surfaces remain GitHub's renderer and a terminal.</p>
+    </section>
   </main>
+
+  <footer>
+    <div class="wrap">Original character. Generated by the repository owner, vector-traced for this repository. No third-party character, logo or font is embedded.</div>
+  </footer>
 </body>
 </html>

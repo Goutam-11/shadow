@@ -4,7 +4,7 @@
 
 Not a product. One user (Goutam), repos he owns, private and public. The paid CodeRabbit tier is not being replaced feature-for-feature; the parts that matter are being reproduced on infrastructure he already pays for.
 
-Visual direction is out of scope: the surfaces are a GitHub comment, a check run, and a terminal. Typography and colour belong to GitHub's own renderer — there is no `DESIGN.md` for this project and none should be created.
+Visual direction of the product surfaces is out of scope: the surfaces are a GitHub comment, a check run, and a terminal. Typography and colour belong to GitHub's own renderer. The repository carries one brand mark — a hooded watcher mascot and a 16 px eye icon for the README, the brand sheet and the GitHub App avatar; it is not a UI system, and there is still no `DESIGN.md`.
 
 ## 1. Decision table
 

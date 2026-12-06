@@ -76,8 +76,11 @@ path.
    `gh secret set SHADOW_APP_ID` prompts for the numeric App id shown on the
    App's settings page.
 
-7. Upload the mascot as the App avatar once the mascot PR lands (the current
-   eclipse mark is temporary).
+7. Upload the App avatar. In the App's settings open **Display information** →
+   **Upload logo**, choose `assets/shadow-mark.png` (512 × 512, the hooded
+   watcher), and **Save**. This is an owner action in the browser; the workflow
+   never uploads it, and neither the App identity (`shadow-sama[bot]`, slug
+   `shadow-sama-bot`) nor the `shadow` check-run name changes.
 
 ## Reusable-workflow callers
 

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-05T19:25:00+05:30",
+  "generated": "2026-12-06T15:46:19+05:30",
   "sections": [
     {
       "id": "mockups",
@@ -8,8 +8,18 @@
         {
           "slug": "shadow-logo",
           "files": [
-            { "label": "index.html", "path": "mockups/shadow-logo/index.html" },
-            { "label": "shadow-mark.svg", "path": "mockups/shadow-logo/shadow-mark.svg" }
+            {
+              "label": "index.html",
+              "path": "mockups/shadow-logo/index.html"
+            },
+            {
+              "label": "shadow-mark.svg",
+              "path": "mockups/shadow-logo/shadow-mark.svg"
+            },
+            {
+              "label": "shadow-icon.svg",
+              "path": "mockups/shadow-logo/shadow-icon.svg"
+            }
           ]
         }
       ]

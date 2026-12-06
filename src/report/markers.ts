@@ -9,8 +9,13 @@ export const ERROR_MARKER_PREFIX = "<!-- shadow:error v1 sha=";
 export const FINDING_MARKER_PREFIX = "<!-- shadow:f=";
 export const FIXED_MARKER_PREFIX = "<!-- shadow:fixed sha=";
 export const DESCRIBE_MARKER = "<!-- shadow:describe -->";
+/**
+ * Comments and the check use the 16 px eye, not the mascot: the profile
+ * collapses below 56 px. The mascot stays on the README and the App avatar.
+ * See opendesign/mockups/shadow-logo/ for the two-tier brand sheet.
+ */
 export const SHADOW_LOGO_URL =
-  "https://raw.githubusercontent.com/Goutam-11/shadow/main/assets/shadow-mark.svg";
+  "https://raw.githubusercontent.com/Goutam-11/shadow/main/assets/shadow-icon.svg";
 
 /** One brand line for every comment type. */
 export function brandLine(): string {

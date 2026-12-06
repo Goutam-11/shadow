@@ -1,5 +1,5 @@
 <p align="left">
-  <img src="assets/shadow-mark.svg" width="56" height="56" alt="shadow">
+  <img src="assets/shadow-mark.svg" width="56" height="56" alt="shadow — a hooded watcher">
 </p>
 
 # shadow
@@ -27,8 +27,9 @@ Not a product: one user, repos he owns. No dashboard, no multi-tenant GitHub App
 - `docs/REVIEW-COMPARISON.md` — capability comparison with CodeRabbit, PR-Agent and adjacent tools, plus a prioritised gap roadmap.
 - `biome.json` — Biome linter preset (formatter off) so the review actually runs Biome on changed TS/JS files.
 - `.semgrep.yml` — offline local Semgrep rules (eval, `new Function`, `shell: true`, dynamic exec); network rules stay off.
-- `assets/shadow-mark.svg` — the mark used in the README and the walkthrough header (PNG preview alongside).
-- `opendesign/mockups/shadow-logo/` — the mark's light/dark brand sheet and usage notes.
+- `assets/shadow-mark.svg` — the hooded watcher mark used in the README and the brand sheet; `shadow-mark.png` is its 512 px App avatar.
+- `assets/shadow-icon.svg` — the 16 px eye used in the walkthrough header and the check.
+- `opendesign/mockups/shadow-logo/` — the light/dark brand sheet, the size test and the usage notes.
 - `src/skills/` — the three `SKILL.md` sources, embedded into the binary by `src/skills.ts`.
 - `src/README.md` — module layout: domain folders with thin root facades, the single-writer boundaries, and the dependency direction.
 
