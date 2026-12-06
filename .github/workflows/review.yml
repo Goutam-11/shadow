@@ -19,12 +19,11 @@ on:
       SHADOW_APP_PRIVATE_KEY:
         required: false
 
+# Least privilege at the workflow level: only the review job that posts gets
+# write scopes. Test execution inherits the review job's scopes, and
+# `src/tools/tests.ts` removes the token from the child environment.
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
-  checks: write
-  statuses: write
 
 concurrency:
   # Event name in the group: an unrelated issue_comment must not cancel the
@@ -36,6 +35,9 @@ jobs:
   guard:
     name: guard
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
       number: ${{ steps.decide.outputs.number }}
@@ -72,6 +74,12 @@ jobs:
   review:
     name: review
     needs: guard
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: write
+      statuses: write
     if: >
       needs.guard.outputs.run == 'true' &&
       (github.event_name != 'issue_comment' ||
@@ -167,6 +175,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          # P3 test evidence: only same-repo PRs reach this job (the guard runs
+          # first); local runs keep tools.tests: off. The test child env has the
+          # token, GH_TOKEN, OPENCODE_API_KEY and GITHUB_ENV/PATH removed.
+          SHADOW_TESTS: auto
         run: |
           if [ -d "$GITHUB_WORKSPACE/.shadow-src/src" ]; then
             exec bun "$GITHUB_WORKSPACE/.shadow-src/src/action.ts"

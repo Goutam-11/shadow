@@ -22,6 +22,7 @@ tools:
   mypy: false
   semgrep: true
   gitleaks: true
+  osv: auto
 budget:
   maxRequestsPerHour: 40
   maxInlineComments: 5   # inline noise budget; hard cap 20

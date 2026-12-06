@@ -7,12 +7,18 @@
  * concern and one module per tool.
  */
 export {
+  OSV_TARGET_BASENAMES,
   TOOL_NAMES,
   TOOL_PINS,
+  isOsvTarget,
+  osvFindings,
   runTools,
   type RunToolsOptions,
+  type TestEvidence,
+  type TestStatus,
   type ToolName,
   type ToolOutcome,
+  type ToolOutcomeName,
   type ToolPaths,
   type ToolsResult,
 } from "./tools/index.ts";

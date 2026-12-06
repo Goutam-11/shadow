@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 export type ConfigSource = "default" | "repo" | "user";
 export type ToolSetting = "auto" | "on" | "off";
+/** Test execution is evidence, not a lint pass: it is either off or auto-detected. */
+export type TestSetting = "auto" | "off";
 export type RuleSetting = "on" | "off";
 
 export interface ShadowConfig {
@@ -30,6 +32,11 @@ export interface ShadowConfig {
     mypy: ToolSetting;
     semgrep: ToolSetting;
     gitleaks: ToolSetting;
+    /** Run the repository's test command and feed the result to the prompt. */
+    tests: TestSetting;
+    /** Explicit test command; defaults to `bun test` / `pytest -q` by manifest. */
+    testCommand?: string;
+    osv: ToolSetting;
   };
   budget: {
     maxRequestsPerHour: number;
@@ -66,7 +73,8 @@ type Leaf = { path: string[]; value: unknown };
 
 const TOP_LEVEL_KEYS = ["version", "model", "review", "tools", "budget"] as const;
 const REVIEW_KEYS = ["skipDrafts", "instructions", "ignore", "rules", "paths"] as const;
-const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks"] as const;
+const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks", "tests", "osv"] as const;
+const TOOL_KEYS_WITH_COMMAND = [...TOOL_KEYS, "testCommand"] as const;
 const BUDGET_KEYS = ["maxRequestsPerHour", "maxInlineComments"] as const;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -87,6 +95,9 @@ const DEFAULT_CONFIG: ShadowConfig = {
     mypy: "auto",
     semgrep: "on",
     gitleaks: "on",
+    // Local runs stay fast and side-effect free; CI opts in with SHADOW_TESTS=auto.
+    tests: "off",
+    osv: "auto",
   },
   budget: {
     maxRequestsPerHour: 40,
@@ -314,18 +325,32 @@ function validateTools(raw: unknown, file: string): PlainObject {
   if (!isPlainObject(raw)) {
     throw new ConfigError(`tools must be a mapping in ${file}`);
   }
-  assertKnownKeys(raw, TOOL_KEYS, "tools", file);
+  assertKnownKeys(raw, TOOL_KEYS_WITH_COMMAND, "tools", file);
 
   const out: PlainObject = {};
   for (const key of TOOL_KEYS) {
     if (!(key in raw)) continue;
     const value = raw[key];
+    if (key === "tests") {
+      if (value === false || value === "off") out[key] = "off";
+      else if (value === true || value === "auto") out[key] = "auto";
+      else {
+        throw new ConfigError(`tools.tests must be auto or off in ${file}`);
+      }
+      continue;
+    }
     if (value === true || value === "on") out[key] = "on";
     else if (value === false || value === "off") out[key] = "off";
     else if (value === "auto") out[key] = "auto";
     else {
       throw new ConfigError(`tools.${key} must be auto, on, off, true or false in ${file}`);
     }
+  }
+  if ("testCommand" in raw) {
+    if (typeof raw.testCommand !== "string" || raw.testCommand.trim() === "") {
+      throw new ConfigError(`tools.testCommand must be a non-empty string in ${file}`);
+    }
+    out.testCommand = raw.testCommand.trim();
   }
   return out;
 }

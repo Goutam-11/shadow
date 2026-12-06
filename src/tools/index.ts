@@ -6,9 +6,13 @@ export { runTools } from "./runner.ts";
 export {
   TOOL_NAMES,
   type RunToolsOptions,
+  type TestEvidence,
+  type TestStatus,
   type ToolName,
   type ToolOutcome,
+  type ToolOutcomeName,
   type ToolPaths,
   type ToolsResult,
 } from "./types.ts";
 export { TOOL_PINS } from "./shared.ts";
+export { OSV_TARGET_BASENAMES, isOsvTarget, osvFindings, runOsv } from "./osv.ts";

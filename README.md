@@ -14,7 +14,7 @@ Two surfaces, one engine:
 - **Agent skills** — `shadow-review`, `shadow-describe`, `shadow-pr`, installed with `shadow skills install` (three `SKILL.md` files under `~/.agents/skills` or `.opencode/skills`). They call the same binary, so local and CI agree about the same code.
 - **Local describe / PR commands** — `shadow describe` emits the PR template with one mermaid diagram and an empty validation table; `shadow pr <n> review|describe|ask` runs the same pipeline from a PR checkout and writes only with `--post`.
 
-Deterministic linters (eslint/biome, tsc, ruff, mypy, semgrep, gitleaks) run first and hand their findings to the model as evidence rather than letting it guess.
+Deterministic linters (eslint/biome, tsc, ruff, mypy, semgrep, gitleaks) and an optional OSV dependency-CVE scan run first and hand their findings to the model as evidence rather than letting it guess.
 
 Model access is the [OpenCode Go](https://opencode.ai/docs/go/) API (`https://opencode.ai/inference/go`, bearer `OPENCODE_API_KEY`) — no second vendor key.
 
