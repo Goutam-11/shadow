@@ -30,6 +30,7 @@ export interface ShadowConfig {
     mypy: ToolSetting;
     semgrep: ToolSetting;
     gitleaks: ToolSetting;
+    osv: ToolSetting;
   };
   budget: {
     maxRequestsPerHour: number;
@@ -66,7 +67,7 @@ type Leaf = { path: string[]; value: unknown };
 
 const TOP_LEVEL_KEYS = ["version", "model", "review", "tools", "budget"] as const;
 const REVIEW_KEYS = ["skipDrafts", "instructions", "ignore", "rules", "paths"] as const;
-const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks"] as const;
+const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks", "osv"] as const;
 const BUDGET_KEYS = ["maxRequestsPerHour", "maxInlineComments"] as const;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -87,6 +88,7 @@ const DEFAULT_CONFIG: ShadowConfig = {
     mypy: "auto",
     semgrep: "on",
     gitleaks: "on",
+    osv: "auto",
   },
   budget: {
     maxRequestsPerHour: 40,

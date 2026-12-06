@@ -32,7 +32,7 @@ src/
   prompt/       review/describe/ask prompts and diff rendering
   report/       report types, formulas, markdown/walkthrough/inline serialisers
   review/       review pipeline, model-output parser, report builder, mermaid
-  tools/        deterministic tool runners (tsc, eslint, biome, ruff, mypy, semgrep, gitleaks)
+  tools/        deterministic tool runners (tsc, eslint, biome, ruff, mypy, semgrep, gitleaks, osv)
   skills/       embedded SKILL.md sources + install
   version.ts    shared VERSION
 ```

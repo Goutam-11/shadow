@@ -77,10 +77,20 @@ export function runSemgrep(ctx: ToolContext): void {
     if (lineNumber < 1) continue;
     const extra = isRecord(match.extra) ? match.extra : {};
     const message = typeof extra.message === "string" ? extra.message : checkId;
-    const severity: Severity =
-      extra.severity === "ERROR" ? "major" : extra.severity === "WARNING" ? "minor" : "nit";
+    const metadata = isRecord(extra.metadata) ? extra.metadata : {};
+    // A hardcoded credential is a merge blocker, like a gitleaks hit; other
+    // security rules stay at the rule's declared severity.
+    const severity: Severity = /secret|credential/i.test(checkId)
+      ? "blocker"
+      : extra.severity === "ERROR"
+        ? "major"
+        : extra.severity === "WARNING"
+          ? "minor"
+          : "nit";
     const category: Category =
-      checkId.includes("security") || checkId.includes("secret") ? "security" : "maintainability";
+      metadata.category === "security" || /security|secret|credential/.test(checkId)
+        ? "security"
+        : "maintainability";
     if (
       accept(
         makeFinding(

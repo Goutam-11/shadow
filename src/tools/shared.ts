@@ -14,6 +14,7 @@ export const TOOL_PINS: Readonly<Record<ToolName, string>> = {
   mypy: "2.4.1",
   semgrep: "1.188.0",
   gitleaks: "8.30.1",
+  osv: "2.7.1",
 };
 
 export type RunCommand = (command: string, args: readonly string[], timeout?: number) => ExecResult;
@@ -68,7 +69,9 @@ export function resolve(name: ToolName, cwd: string, paths: ToolPaths): string |
     const local = join(cwd, "node_modules", ".bin", "tsc");
     if (existsSync(local)) return local;
   }
-  return Bun.which(name) ?? undefined;
+  // The OSV binary is `osv-scanner`; the tool name stays short in config and reports.
+  const binary = name === "osv" ? "osv-scanner" : name;
+  return Bun.which(binary) ?? undefined;
 }
 
 export function execute(

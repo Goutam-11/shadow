@@ -7,7 +7,16 @@ import type { Finding } from "../report.ts";
  * modules live under `src/tools/`; `src/tools.ts` is the public facade.
  */
 
-export const TOOL_NAMES = ["tsc", "eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks"] as const;
+export const TOOL_NAMES = [
+  "tsc",
+  "eslint",
+  "biome",
+  "ruff",
+  "mypy",
+  "semgrep",
+  "gitleaks",
+  "osv",
+] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 export type ToolPaths = Partial<Record<ToolName, string>>;
 

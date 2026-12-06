@@ -21,7 +21,7 @@ Visual direction of the product surfaces is out of scope: the surfaces are a Git
 | D9 | Walkthrough | Summary + changed-files table + exactly one mermaid diagram + effort 1–5, inside a collapsible block |
 | D10 | Severity and gate | 4 levels (`blocker`/`major`/`minor`/`nit`); check fails only on `blocker`; a status is posted on every run including crashes |
 | D11 | State | Stateless — marker comment + reviewed SHA; dedupe by finding hash |
-| D12 | Tools in v1 | eslint/biome + tsc (JS/TS), ruff + mypy (Python) where manifests exist; semgrep + gitleaks everywhere |
+| D12 | Tools in v1 | eslint/biome + tsc (JS/TS), ruff + mypy (Python) where manifests exist; semgrep + gitleaks everywhere; `osv-scanner` over changed manifests/lockfiles when installed (skipped with a note otherwise) |
 | D13 | Re-review | Delta since last reviewed SHA; vanished findings get a `fixed in <sha>` reply |
 | D14 | Triggers | Auto on `pull_request` opened/synchronize + `@shadow review\|describe\|ask` in a PR comment |
 | D15 | Diff budget | Skip generated/lock/vendor/binary, cap 500 changed lines per file, report every skip |
@@ -81,7 +81,7 @@ shadow/
 │   ├── prompt/                     review/describe/ask prompts, diff rendering
 │   ├── report/                     report types, formulas, md/json/walkthrough [only serialiser]
 │   ├── review/                     pipeline, model-output parser, report builder, mermaid
-│   ├── tools/                      tsc/eslint/biome/ruff/mypy/semgrep/gitleaks runners
+│   ├── tools/                      tsc/eslint/biome/ruff/mypy/semgrep/gitleaks/osv runners
 │   ├── skills/                     three SKILL.md sources, copied by `shadow skills install`
 │   ├── action.ts, cli.ts, ...      thin facades to the folders (public entry points)
 │   ├── skills.ts                   embedded sources + `skills install`
@@ -284,6 +284,7 @@ tools:
   mypy: false
   semgrep: true
   gitleaks: true
+  osv: auto
 budget:
   maxRequestsPerHour: 40
   maxInlineComments: 5   # hard cap 20

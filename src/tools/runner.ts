@@ -11,6 +11,7 @@ import { runRuff } from "./ruff.ts";
 import { runMypy } from "./mypy.ts";
 import { runSemgrep } from "./semgrep.ts";
 import { runGitleaks } from "./gitleaks.ts";
+import { runOsv } from "./osv.ts";
 
 /**
  * External deterministic tools. This module may spawn tools, never git and
@@ -94,6 +95,7 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   runMypy(ctx);
   runSemgrep(ctx);
   runGitleaks(ctx);
+  runOsv(ctx);
 
   return { findings, outcomes, notes };
 }
