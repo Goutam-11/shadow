@@ -214,6 +214,36 @@ export function readHead(cwd: string): string {
   return revParse(cwd, "HEAD");
 }
 
+/**
+ * True only when `path`'s content is byte-identical to its content at `sha`.
+ *
+ * The recorded revision is compared with the working tree (falling back to
+ * HEAD when the file is absent from the checkout), because a local review runs
+ * on the working tree. An unknown `sha`, a path that did not exist at that
+ * revision, or a path outside `cwd` is not "unchanged": dismissal re-opens
+ * instead of hiding a finding it cannot prove.
+ */
+export function contentUnchangedSince(cwd: string, path: string, sha: string): boolean {
+  const commit = readCommit(cwd, sha);
+  if (commit === undefined) return false;
+  return contentUnchangedAtCommit(cwd, path, commit);
+}
+
+/**
+ * `contentUnchangedSince` with an already-resolved commit, so callers that had
+ * to resolve the sha (e.g. to tell an unknown sha from a changed path) do not
+ * spawn `git rev-parse` twice.
+ */
+export function contentUnchangedAtCommit(cwd: string, path: string, commit: string): boolean {
+  if (!isRepoRelativePath(path)) return false;
+
+  const recorded = revisionFile(cwd, commit, path);
+  if (recorded === undefined) return false;
+
+  const current = workingFile(cwd, path) ?? revisionFile(cwd, "HEAD", path);
+  return current !== undefined && recorded.equals(current);
+}
+
 /** Resolve a commit, or `undefined` when the object is absent from this clone. */
 export function readCommit(cwd: string, ref: string): string | undefined {
   const result = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
@@ -365,6 +395,36 @@ export function skipReasonFor(
   options: { ignore?: readonly string[]; binary?: boolean } = {},
 ): SkipReason | undefined {
   return classify(path, options.binary ?? false, options.ignore ?? []);
+}
+
+/** The bytes of `path` at `commit`, or `undefined` when the path did not exist there. */
+function revisionFile(cwd: string, commit: string, path: string): Buffer | undefined {
+  if (!isRepoRelativePath(path)) return undefined;
+  const result = spawnSync("git", ["show", `${commit}:${path}`], {
+    cwd,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error) throw new GitError(`git show failed: ${result.error.message}`);
+  return result.status === 0 ? result.stdout : undefined;
+}
+
+/** The working-tree bytes of `path`, or `undefined` when it is absent or outside `cwd`. */
+function workingFile(cwd: string, path: string): Buffer | undefined {
+  if (!isRepoRelativePath(path)) return undefined;
+  const root = resolve(cwd);
+  const absolute = resolve(root, path);
+  if (absolute !== root && !absolute.startsWith(`${root}${sep}`)) return undefined;
+  try {
+    return readFileSync(absolute);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Only a POSIX repo-relative path is allowed to reach `git show` or the filesystem. */
+function isRepoRelativePath(path: string): boolean {
+  if (path === "" || path.startsWith("/") || path.includes("\0")) return false;
+  return !path.split("/").includes("..");
 }
 
 function revParse(cwd: string, ref: string): string {

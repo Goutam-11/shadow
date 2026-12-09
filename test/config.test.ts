@@ -277,4 +277,48 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(ConfigError);
     expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/invalid YAML/);
   });
+
+  test("feedback entries are validated and normalized", () => {
+    const env = scratch();
+    repoFile(
+      env,
+      [
+        "feedback:",
+        '  - path: "src/app.ts"',
+        '    rule: "logic/ordering"',
+        '    reason: "Intentional for the legacy path."',
+        "  - path: docs/notes.md",
+        '    reason: "Docs are owned by the writer."',
+        "    sha: 9F2C1A4",
+        "",
+      ].join("\n"),
+    );
+
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+
+    expect(loaded.config.feedback).toEqual([
+      { path: "src/app.ts", rule: "logic/ordering", reason: "Intentional for the legacy path." },
+      { path: "docs/notes.md", reason: "Docs are owned by the writer.", sha: "9f2c1a4" },
+    ]);
+    expect(sourceOf(loaded, ["feedback"])).toBe("repo");
+  });
+
+  test("malformed feedback entries name the offending key", () => {
+    const cases: Array<[string, RegExp]> = [
+      ['feedback: "nope"\n', /feedback must be a list/],
+      ["feedback:\n  - reason: r\n", /feedback\[0\]\.path/],
+      ["feedback:\n  - path: a.ts\n", /feedback\[0\]\.reason/],
+      ['feedback:\n  - path: a.ts\n    reason: "  "\n', /feedback\[0\]\.reason/],
+      ["feedback:\n  - path: a.ts\n    reason: r\n    sha: abc\n", /feedback\[0\]\.sha/],
+      ["feedback:\n  - path: a.ts\n    reason: r\n    sevrity: x\n", /feedback\[0\]\.sevrity/],
+      ["feedback:\n  - path: a.ts\n    reason: r\n    rule: 7\n", /feedback\[0\]\.rule/],
+      ["feedback:\n  - path: 7\n    reason: r\n", /feedback\[0\]\.path/],
+    ];
+
+    for (const [text, pattern] of cases) {
+      const env = scratch();
+      repoFile(env, text);
+      expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(pattern);
+    }
+  });
 });

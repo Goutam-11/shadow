@@ -119,4 +119,39 @@ describe("shadow cli", () => {
       expect(result.out).not.toContain("not implemented");
     });
   });
+
+  test("a malformed feedback entry exits 2 and names the key", async () => {
+    await withScratch(async (cwd, home) => {
+      writeFileSync(
+        join(cwd, ".review.yml"),
+        ["feedback:", '  - path: "src/app.ts"', ""].join("\n"),
+      );
+
+      const result = await run(["review"], { cwd, home });
+
+      expect(result.code).toBe(2);
+      expect(result.out).toContain("feedback[0].reason");
+      expect(result.out).not.toContain("not implemented");
+    });
+  });
+
+  test("config check reports the feedback entry count", async () => {
+    await withScratch(async (cwd, home) => {
+      writeFileSync(
+        join(cwd, ".review.yml"),
+        [
+          "feedback:",
+          '  - path: "src/app.ts"',
+          '    reason: "Intentional legacy behaviour."',
+          "",
+        ].join("\n"),
+      );
+
+      const result = await run(["config", "check"], { cwd, home });
+
+      expect(result.code).toBe(0);
+      expect(result.out).toContain("feedback entries: 1");
+      expect(result.out).toContain("src/app.ts");
+    });
+  });
 });
