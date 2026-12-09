@@ -36,14 +36,14 @@ jobs:
       issues: write
       checks: write
       statuses: write
-    uses: Goutam-11/shadow/.github/workflows/review.yml@main
+    uses: Goutam-11/shadow/.github/workflows/review.yml@v1
     secrets: inherit
 ```
 
 and set `OPENCODE_API_KEY` in that repo. The `permissions` block must sit on the
 calling job: GitHub passes the caller's token permissions to the called workflow
-as a ceiling. `@main` is the working ref; `@v1` is the intended stable pin and
-does not exist yet. Full steps, `.review.yml`, and troubleshooting:
+as a ceiling. `@v1` is the moving major tag (`v1.0.0` today); pin a full tag or a
+SHA if you want an exact ref. Full steps, `.review.yml`, and troubleshooting:
 [`docs/SETUP.md`](docs/SETUP.md).
 
 Model access is the [OpenCode Go](https://opencode.ai/docs/go/) API (`https://opencode.ai/inference/go`, bearer `OPENCODE_API_KEY`) — no second vendor key.
