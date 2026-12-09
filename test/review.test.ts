@@ -313,11 +313,14 @@ describe("shadow review — verifier pass (P2 #22)", () => {
         toolPaths: {},
       });
 
-      expect(review.report.findings).toHaveLength(1);
-      expect(review.report.findings[0]?.path).toBe("src/install.ts");
+      // Tool findings may also be present (CI installs the pinned linters), so
+      // assert on the candidate itself rather than the total.
+      const kept = review.report.findings.filter((finding) => finding.rule === "logic/ordering");
+      expect(kept).toHaveLength(1);
+      expect(kept[0]?.path).toBe("src/install.ts");
       expect(review.report.findings.some((finding) => finding.path === "src/evil.ts")).toBe(false);
       // No verdict for a candidate means uncertain: kept, with confidence lowered.
-      expect(review.report.findings[0]?.confidence).toBe("medium");
+      expect(kept[0]?.confidence).toBe("medium");
       expect(review.report.verification?.uncertain).toBe(1);
       expect(review.report.verification?.confirmed).toBe(0);
       expect(review.report.verification?.verdicts[0]?.verdict).toBe("uncertain");
