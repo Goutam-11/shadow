@@ -135,6 +135,16 @@ jobs:
             | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/tools/gitleaks.tar.gz" -C "$RUNNER_TEMP/tools"
           chmod +x "$RUNNER_TEMP/tools/gitleaks"
+          # D12: osv-scanner is optional. Pin the version that matches
+          # TOOL_PINS.osv in src/tools/shared.ts; a mismatch is a clean skip
+          # with a note, so a silent drift would disable CVE scanning.
+          curl -sSL \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 \
+            -o "$RUNNER_TEMP/tools/osv-scanner"
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $RUNNER_TEMP/tools/osv-scanner" \
+            | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/tools/osv-scanner"
+          "$RUNNER_TEMP/tools/osv-scanner" --version
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
           npm install --prefix "$RUNNER_TEMP/tools/npm" --no-audit --no-fund \
             eslint@10.16.0 @biomejs/biome@2.6.10

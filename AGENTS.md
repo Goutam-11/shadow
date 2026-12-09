@@ -30,9 +30,13 @@ gh pr checks <n> --watch    # the shadow check run gates the PR
 ```
 
 `bun run check` runs typecheck and tests together. CI installs the pinned
-toolchain (`ruff`, `eslint`, `biome`, `mypy`, `semgrep`, `gitleaks`); `tsc`
-comes from the dev dependencies. `test/tools-integration.test.ts` exercises
-every real CLI and skips only when its binary is absent.
+toolchain (`ruff`, `eslint`, `biome`, `mypy`, `semgrep`, `gitleaks`,
+`osv-scanner`); `tsc` comes from the dev dependencies.
+`test/tools-integration.test.ts` exercises every real CLI and skips only when
+its binary is absent. `osv-scanner` is pinned in both `ci.yml` and `review.yml`
+to `TOOL_PINS.osv` (2.7.1); a version mismatch is a clean skip with a note, so
+bumping the pin means editing three places: `src/tools/shared.ts`, `ci.yml`,
+`review.yml`.
 
 ## Current state (2026-12-05)
 

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import type { DiffFile } from "../src/git.ts";
-import { runTools, type ToolName, type ToolPaths } from "../src/tools.ts";
+import { TOOL_PINS, runTools, type ToolName, type ToolPaths } from "../src/tools.ts";
 
 /**
  * End-to-end probes for the real tool CLIs. Each test skips when its binary is
@@ -21,6 +21,7 @@ const localTools: ToolPaths = {
   mypy: join(repoRoot, ".shadow", "home", ".local", "bin", "mypy"),
   semgrep: join(repoRoot, ".shadow", "home", ".local", "bin", "semgrep"),
   gitleaks: join(repoRoot, ".shadow", "tools", "gitleaks"),
+  osv: join(repoRoot, ".shadow", "tools", "osv-scanner"),
 };
 
 const roots: string[] = [];
@@ -250,5 +251,15 @@ describe("real tool CLIs", () => {
     expect(finding?.line).toBe(1);
     expect(finding?.severity).toBe("blocker");
     expect(finding?.category).toBe("security");
+  });
+
+  // D12: OSV is optional, so this asserts the installed binary matches the pin
+  // the runner checks before it will scan. CI installs the pinned release.
+  const osv = toolPath("osv");
+  const osvTest = osv === undefined ? test.skip : test;
+  osvTest("osv-scanner matches the pinned version", () => {
+    if (osv === undefined) return;
+    const result = Bun.spawnSync([osv, "--version"]);
+    expect(result.stdout.toString() + result.stderr.toString()).toContain(TOOL_PINS.osv);
   });
 });
