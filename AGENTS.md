@@ -78,6 +78,7 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 | `src/action/` (facade `src/action.ts`) | event routing, PR commands, publish, checks, failures, markers | 3 |
 | `src/cli/` (facade `src/cli.ts`) | argument parsing, help, command handlers | 0–2 |
 | `src/config/` (facade `src/config.ts`) | `.review.yml` schema, defaults, layered merge/validation | 0 |
+| `src/context/` (facade `src/context.ts`) | bounded repo context from the diff: imports, callers, nearest test | 5 |
 | `src/describe/` (facade `src/describe.ts`) | `describe` / `ask` pipeline and output parsing | 4 |
 | `src/git/` (facade `src/git.ts`) | merge-base, diff, refs, classification, caps | 1 |
 | `src/github/` (facade `src/github.ts`) | typed REST client; the only GitHub writer | 3 |
@@ -85,7 +86,8 @@ A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be
 | `src/prompt/` (facade `src/prompt.ts`) | review/describe/ask prompts, diff rendering | 2 |
 | `src/report/` (facade `src/report.ts`) | report types, formulas, md/json/walkthrough serialisers | 1–2 |
 | `src/review/` (facade `src/review.ts`) | review pipeline, model-output parser, report builder, mermaid | 1–2 |
-| `src/tools/` (facade `src/tools.ts`) | tsc/eslint/biome/ruff/mypy/semgrep/gitleaks runners | 1 |
+| `src/tools/` (facade `src/tools.ts`) | tsc/eslint/biome/ruff/mypy/semgrep/gitleaks/osv runners | 1 |
+| `src/verify/` (facade `src/verify.ts`) | one refutation pass over candidate model findings | 5 |
 | `src/skills/` | three `SKILL.md` sources | 4 |
 | `src/skills.ts` | embedded skill sources + `skills install` | 4 |
 | `src/README.md` | source layout, dependency direction and boundary rules | — |
