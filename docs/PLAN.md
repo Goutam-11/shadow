@@ -184,6 +184,9 @@ interface ReviewReport {
     assessment?: string[];    // model: Change/Security/Correctness/Tests/Not verified
     risks: string[];          // pipeline: tool notes and warnings
   };
+  // Optional: present only when review.context is auto (P1). Display/metrics
+  // only — it never changes the verdict or the gate.
+  context?: { files: number; lines: number; estimatedTokens: number; latencyMs: number };
   findings: Finding[];
   error?: { stage: 'model' | 'tools' | 'github'; message: string; tried: number };
 }
@@ -273,6 +276,7 @@ version: 1
 model: deepseek-v4.1-flash
 review:
   skipDrafts: true
+  context: off      # off | auto: bounded read-only repo context in the prompt (P1)
   instructions: |
     Fedora GNOME plugin, TypeScript + Bun. Never suggest new runtime dependencies.
   ignore: ["**/*.lock", "dist/**", "docs/**"]
@@ -290,7 +294,16 @@ tools:
 budget:
   maxRequestsPerHour: 40
   maxInlineComments: 5   # hard cap 20
+  contextTokens: 15000   # repo-context token cap; files 20 / lines 400 are fixed
 ```
+
+`review.context` defaults to `off`. With `auto` the pipeline collects local imports of
+changed files, callers of their exported symbols (`git grep -n`) and the nearest test
+file: at most 20 files and 400 lines, capped by `budget.contextTokens`. The retrieval is
+read-only, skips lockfiles/generated/vendor/binary via the same classifier as the diff,
+and never reads a path outside `cwd`. Each excerpt reaches the model inside an untrusted
+`<repo_context>` block with `path:start-end` headers; the report's optional `context`
+field records its size and latency.
 
 ## 5. Core flows
 

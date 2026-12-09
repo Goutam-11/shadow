@@ -13,6 +13,8 @@ export type ConfigSource = "default" | "repo" | "user";
 export type ToolSetting = "auto" | "on" | "off";
 /** Test execution is evidence, not a lint pass: it is either off or auto-detected. */
 export type TestSetting = "auto" | "off";
+/** Repo-context retrieval is opt-in until the eval proves it (P1, #21). */
+export type ContextSetting = "off" | "auto";
 export type RuleSetting = "on" | "off";
 
 export interface ShadowConfig {
@@ -24,6 +26,8 @@ export interface ShadowConfig {
     ignore: string[];
     rules: Record<string, RuleSetting>;
     paths: Record<string, { instructions: string }>;
+    /** `auto` attaches bounded read-only repo context to the prompt. */
+    context: ContextSetting;
   };
   tools: {
     eslint: ToolSetting;
@@ -41,6 +45,8 @@ export interface ShadowConfig {
   budget: {
     maxRequestsPerHour: number;
     maxInlineComments: number;
+    /** Token cap for the `<repo_context>` block; files/lines have fixed caps. */
+    contextTokens: number;
   };
 }
 
@@ -72,11 +78,13 @@ type PlainObject = Record<string, unknown>;
 type Leaf = { path: string[]; value: unknown };
 
 const TOP_LEVEL_KEYS = ["version", "model", "review", "tools", "budget"] as const;
-const REVIEW_KEYS = ["skipDrafts", "instructions", "ignore", "rules", "paths"] as const;
+const REVIEW_KEYS = ["skipDrafts", "instructions", "ignore", "rules", "paths", "context"] as const;
 const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks", "tests", "osv"] as const;
 const TOOL_KEYS_WITH_COMMAND = [...TOOL_KEYS, "testCommand"] as const;
-const BUDGET_KEYS = ["maxRequestsPerHour", "maxInlineComments"] as const;
+const BUDGET_KEYS = ["maxRequestsPerHour", "maxInlineComments", "contextTokens"] as const;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+/** The prompt input cap in `src/prompt/index.ts`; a context budget above it is dead weight. */
+const MAX_CONTEXT_TOKENS = 150_000;
 
 const DEFAULT_CONFIG: ShadowConfig = {
   version: 1,
@@ -87,6 +95,8 @@ const DEFAULT_CONFIG: ShadowConfig = {
     ignore: [],
     rules: {},
     paths: {},
+    // Off by default until the eval shows a gain (issue #21, P1).
+    context: "off",
   },
   tools: {
     eslint: "auto",
@@ -103,6 +113,8 @@ const DEFAULT_CONFIG: ShadowConfig = {
     maxRequestsPerHour: 40,
     // PLAN §6/M5: inline noise budget; the posting layer clamps it to 20.
     maxInlineComments: 5,
+    // ~15k tokens of read-only repo context, the P1 default.
+    contextTokens: 15_000,
   },
 };
 
@@ -273,6 +285,13 @@ function validateReview(raw: unknown, file: string): PlainObject {
   if ("rules" in raw) out.rules = validateRules(raw.rules, file);
   if ("paths" in raw) out.paths = validatePaths(raw.paths, file);
 
+  if ("context" in raw) {
+    if (raw.context !== "auto" && raw.context !== "off") {
+      throw new ConfigError(`review.context must be off or auto in ${file}`);
+    }
+    out.context = raw.context;
+  }
+
   return out;
 }
 
@@ -383,6 +402,20 @@ function validateBudget(raw: unknown, file: string): PlainObject {
       throw new ConfigError(`budget.maxInlineComments must be zero or more in ${file}`);
     }
     out.maxInlineComments = value;
+  }
+
+  if ("contextTokens" in raw) {
+    const value = raw.contextTokens;
+    if (typeof value !== "number" || !Number.isInteger(value)) {
+      throw new ConfigError(`budget.contextTokens must be a number in ${file}`);
+    }
+    if (value < 1) {
+      throw new ConfigError(`budget.contextTokens must be at least 1 in ${file}`);
+    }
+    if (value > MAX_CONTEXT_TOKENS) {
+      throw new ConfigError(`budget.contextTokens must be at most ${MAX_CONTEXT_TOKENS} in ${file}`);
+    }
+    out.contextTokens = value;
   }
 
   return out;

@@ -51,6 +51,13 @@ export interface ReviewReport {
     filesSkipped: Array<{ path: string; reason: SkipReason }>;
     truncated: Array<{ path: string; keptLines: number; totalLines: number }>;
   };
+  /** Repo-context retrieval (P1); absent when `review.context` is off. */
+  context?: {
+    files: number;
+    lines: number;
+    estimatedTokens: number;
+    latencyMs: number;
+  };
   summary: {
     verdict: Verdict;
     /** <= 500 chars: the verdict and the main reason. */

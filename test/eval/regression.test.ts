@@ -12,6 +12,7 @@ function totals(overrides: Partial<EvalTotals> = {}): EvalTotals {
     inline: 1,
     claims: 1,
     anchored: 1,
+    inputTokens: 1_200,
     recall: 1,
     precision: 1,
     anchorPrecision: 1,
@@ -31,6 +32,7 @@ function caseResult(overrides: Partial<EvalCaseResult> = {}): EvalCaseResult {
     inline: 1,
     claims: 1,
     anchored: 1,
+    inputTokens: 1_200,
     ok: true,
     ...overrides,
   };

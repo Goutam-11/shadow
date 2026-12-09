@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ConfigError, loadConfig, sourceOf } from "../src/config.ts";
+import { ConfigError, formatConfigCheck, loadConfig, sourceOf } from "../src/config.ts";
 
 const scratchDirs: string[] = [];
 
@@ -149,6 +149,57 @@ describe("loadConfig", () => {
     repoFile(empty, "tools:\n  testCommand: \"  \"\n");
     expect(() => loadConfig({ cwd: empty.cwd, home: empty.home })).toThrow(
       /tools\.testCommand must be a non-empty string/,
+    );
+  });
+
+  test("review.context defaults to off, accepts auto, and rejects anything else", () => {
+    const env = scratch();
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+    expect(loaded.config.review.context).toBe("off");
+    expect(sourceOf(loaded, ["review", "context"])).toBe("default");
+
+    repoFile(env, "review:\n  context: auto\n");
+    const auto = loadConfig({ cwd: env.cwd, home: env.home });
+    expect(auto.config.review.context).toBe("auto");
+    expect(sourceOf(auto, ["review", "context"])).toBe("repo");
+
+    const invalid = scratch();
+    repoFile(invalid, "review:\n  context: always\n");
+    expect(() => loadConfig({ cwd: invalid.cwd, home: invalid.home })).toThrow(
+      /review\.context must be off or auto/,
+    );
+  });
+
+  test("budget.contextTokens defaults to 15000, is validated, and config check shows both keys", () => {
+    const env = scratch();
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+    expect(loaded.config.budget.contextTokens).toBe(15_000);
+
+    repoFile(env, "review:\n  context: auto\nbudget:\n  contextTokens: 4000\n");
+    const custom = loadConfig({ cwd: env.cwd, home: env.home });
+    expect(custom.config.budget.contextTokens).toBe(4_000);
+    expect(sourceOf(custom, ["budget", "contextTokens"])).toBe("repo");
+
+    const rendered = formatConfigCheck(custom);
+    expect(rendered).toContain('review.context = "auto" (repo)');
+    expect(rendered).toContain("budget.contextTokens = 4000 (repo)");
+
+    const zero = scratch();
+    repoFile(zero, "budget:\n  contextTokens: 0\n");
+    expect(() => loadConfig({ cwd: zero.cwd, home: zero.home })).toThrow(
+      /budget\.contextTokens must be at least 1/,
+    );
+
+    const huge = scratch();
+    repoFile(huge, "budget:\n  contextTokens: 200000\n");
+    expect(() => loadConfig({ cwd: huge.cwd, home: huge.home })).toThrow(
+      /budget\.contextTokens must be at most 150000/,
+    );
+
+    const text = scratch();
+    repoFile(text, "budget:\n  contextTokens: lots\n");
+    expect(() => loadConfig({ cwd: text.cwd, home: text.home })).toThrow(
+      /budget\.contextTokens must be a number/,
     );
   });
 

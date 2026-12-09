@@ -1,3 +1,4 @@
+import { buildContext } from "../context.ts";
 import { readDiff } from "../git.ts";
 import { SYSTEM_PROMPT, buildUserPrompt } from "../prompt.ts";
 import { serialiseReport, sortFindings } from "../report.ts";
@@ -26,6 +27,11 @@ export function attemptedTools(outcomes: readonly ToolOutcome[]): ToolOutcome[] 
   return outcomes.filter(
     (outcome) => outcome.name !== "tests" && outcome.status !== "skipped",
   );
+}
+
+/** `1.2k` for thousands so the walkthrough note stays one short line. */
+function formatThousands(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
 }
 
 export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLocalResult> {
@@ -83,6 +89,22 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     return { code: 0, out: serialiseReport(report, format), report, diagnostics };
   }
 
+  // Repo context is built after the tools and before the prompt (P1). Off by
+  // default: it is opt-in until the eval shows a gain (issue #21).
+  const context =
+    options.config.review.context === "auto"
+      ? buildContext({ cwd: options.cwd, files: diff.files, config: options.config })
+      : undefined;
+  const contextStats =
+    context === undefined
+      ? undefined
+      : {
+          files: context.excerpts.length,
+          lines: context.lines,
+          estimatedTokens: context.estimatedTokens,
+          latencyMs: context.latencyMs,
+        };
+
   // `maxInlineComments` caps inline posting, not what the model may report: the
   // remainder belongs in the walkthrough (PLAN §6 noise cap).
   const findingCap = Math.max(MODEL_FINDING_CAP, options.config.budget.maxInlineComments);
@@ -100,6 +122,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     ...(options.priorWalkthrough === undefined
       ? {}
       : { priorWalkthrough: options.priorWalkthrough }),
+    ...(context === undefined ? {} : { context }),
   });
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
@@ -125,6 +148,21 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     risks.push(
       `every enabled tool crashed (${attempted.map((outcome) => outcome.name).join(", ")}); nothing was machine-validated`,
     );
+  }
+  if (context !== undefined) {
+    if (context.error !== undefined) {
+      risks.push(`repo context: retrieval failed (${context.error}); the review ran without it`);
+    } else {
+      const budgetNote =
+        context.dropped.length > 0
+          ? `; ${context.dropped.length} candidate(s) skipped for the token budget`
+          : "";
+      risks.push(
+        `repo context: ${context.excerpts.length} file(s), ${context.lines} line(s), ` +
+          `~${formatThousands(context.estimatedTokens)} tokens, ${context.greps} grep call(s), ` +
+          `${context.latencyMs} ms${budgetNote}`,
+      );
+    }
   }
 
   const report = buildReport({
@@ -154,6 +192,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     risks,
     assessment: parsed.walkthrough.assessment,
     testsRan,
+    ...(contextStats === undefined ? {} : { context: contextStats }),
     ...(options.target === undefined ? {} : { pr: options.target }),
   });
 
