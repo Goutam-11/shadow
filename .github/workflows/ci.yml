@@ -43,6 +43,19 @@ jobs:
             -o .shadow/tools/gitleaks.tar.gz
           tar -xzf .shadow/tools/gitleaks.tar.gz -C .shadow/tools
           chmod +x .shadow/tools/gitleaks
+          # D12: osv-scanner is optional; pin the version that matches
+          # TOOL_PINS.osv in src/tools/shared.ts, or the runner skips it with a
+          # version-mismatch note. The release ships a bare binary plus a
+          # SHA256SUMS file, so fetch and verify both.
+          curl -sSL \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 \
+            -o .shadow/tools/osv-scanner
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  .shadow/tools/osv-scanner" \
+            | sha256sum -c -
+          chmod +x .shadow/tools/osv-scanner
+          .shadow/tools/osv-scanner --version
+          # The tool runner resolves `osv-scanner` from PATH (src/tools/shared.ts).
+          echo "$PWD/.shadow/tools" >> "$GITHUB_PATH"
 
       - name: Install
         run: bun install --frozen-lockfile
