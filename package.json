@@ -1,6 +1,6 @@
 {
   "name": "@goutam-11/shadow",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Personal AI pull-request reviewer: GitHub PR reviews and agent skills on the OpenCode Go API",
   "license": "MIT",
   "type": "module",

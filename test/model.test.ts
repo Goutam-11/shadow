@@ -50,7 +50,7 @@ describe("OpenCode client", () => {
     expect(calls[0]?.url).toBe("https://opencode.ai/inference/go/v1/chat/completions");
     const headers = calls[0]?.init.headers as Record<string, string>;
     expect(headers.authorization).toBe("Bearer test-key");
-    expect(headers["user-agent"]).toBe("shadow/0.1.0");
+    expect(headers["user-agent"]).toBe("shadow/1.0.0");
     expect(headers["x-opencode-session"]).toMatch(/^shadow-/);
     const body = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
     expect(body.model).toBe("deepseek-v4.1-flash");

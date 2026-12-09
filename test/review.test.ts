@@ -55,7 +55,7 @@ describe("shadow review — phase 2", () => {
       const report = JSON.parse(result.out) as ReviewReport;
 
       expect(report.version).toBe(1);
-      expect(report.tool).toEqual({ name: "shadow", version: "0.1.0" });
+      expect(report.tool).toEqual({ name: "shadow", version: "1.0.0" });
       expect(report.target.mode).toBe("local");
       expect(report.model).toEqual({
         id: "deepseek-v4.1-flash",

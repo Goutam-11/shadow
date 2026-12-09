@@ -50,7 +50,7 @@ jobs:
       issues: write
       checks: write
       statuses: write
-    uses: Goutam-11/shadow/.github/workflows/review.yml@main
+    uses: Goutam-11/shadow/.github/workflows/review.yml@v1
     secrets: inherit
 ```
 
@@ -65,10 +65,9 @@ Three details that decide whether it works:
   post comments or create the check.
 - **Both triggers are required** for the full feature set: `pull_request` for
   the automatic review, `issue_comment` for `@shadow review|describe|ask`.
-- **Pin a ref.** `@main` is the working ref today; `@v1` is the intended stable
-  pin and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
-  advertise, but **no `v1` tag exists yet**. If `@v1` returns "workflow not
-  found", use `@main` or a commit SHA.
+- **Pin a ref.** `@v1` is the moving major tag: it currently points at
+  `v1.0.0` and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
+  advertise. Pin `v1.0.0` or a commit SHA if you want an exact, immutable ref.
 
 `secrets: inherit` forwards `OPENCODE_API_KEY`, `SHADOW_APP_ID` and
 `SHADOW_APP_PRIVATE_KEY` when the caller defines them. Explicitly passing only
@@ -192,7 +191,7 @@ review agree about the same code.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `workflow not found` / `@v1` unresolved | no `v1` tag exists yet | pin `@main` or a commit SHA |
+| `workflow not found` | wrong ref, or the shadow repo is not public | use `@v1`, `@v1.0.0` or a SHA; the repo is `Goutam-11/shadow` (public) |
 | Review job runs but posts nothing | caller's `permissions` block missing or too narrow | move the block onto the calling job, as in step 2 |
 | `shadow could not review this PR: model …` + failed check | `OPENCODE_API_KEY` not set in the calling repo, or the model allowance is exhausted | `gh secret set OPENCODE_API_KEY`, or wait for the allowance window |
 | `osv: skipped — not installed` | the binary is absent; a local run has no install step | use `review.yml` in CI, or install the pinned `osv-scanner` 2.7.1 |

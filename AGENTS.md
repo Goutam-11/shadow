@@ -18,7 +18,7 @@ bun install                 # install dev deps (typescript, @types/bun)
 bun test                    # unit tests — deterministic, no network
 bunx tsc --noEmit           # typecheck; CI runs this
 bun run build               # compiled single-file binary -> dist/shadow
-bun src/cli.ts --version    # 0.1.0 — the fresh-checkout check
+bun src/cli.ts --version    # 1.0.0 — the fresh-checkout check
 bun src/cli.ts config check # resolved config + the source of each value
 OPENCODE_API_KEY=... bun src/cli.ts review  # live local diff -> model report
 GH_TOKEN=... bun src/cli.ts review --post  # write the report to the branch's PR
@@ -48,7 +48,7 @@ bumping the pin means editing three places: `src/tools/shared.ts`, `ci.yml`,
 | 2 — Model + walkthrough | **done**: prompt/model/validation/md walkthrough; recorded and live `deepseek-v4.1-flash` runs pass |
 | 3 — GitHub posting | **done**: `src/github/` REST writer, `src/action/` routing/posting, `review.yml`, check run + status fallback, marker dedupe, delta re-review, suggestion anchors; live on #11 and throwaway #12 |
 | 4 — Skills + describe | **done**: three embedded `SKILL.md` sources, `shadow skills install`, `describe`, `pr review|describe|ask`; live `describe` run and DSH install |
-| 5 — Hardening | **in progress**: GitHub App identity with a `github-actions[bot]` fallback (D24), inline noise policy, Biome + local Semgrep rules; SARIF, request guard, skip labels and the `v0.1.0` tag remain |
+| 5 — Hardening | **in progress**: GitHub App identity with a `github-actions[bot]` fallback (D24), inline noise policy, Biome + local Semgrep rules; SARIF, request guard and skip labels remain. Distribution is tagged `v1.0.0` with a moving `v1` |
 
 A local `.env` holds `OPENCODE_API_KEY` (gitignored, mode 600); it must never be committed. CI uses the recorded response and does not need the key.
 
