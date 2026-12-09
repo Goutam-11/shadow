@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { loadConfig } from "../src/config.ts";
+import { loadConfig, type ContextSetting } from "../src/config.ts";
 import { readDiff } from "../src/git.ts";
 import { createOpenCodeClient, type ModelClient } from "../src/model.ts";
 import { parseModelReview, reviewLocal } from "../src/review.ts";
@@ -47,6 +47,8 @@ export interface EvalCaseResult {
   inline: number;
   claims: number;
   anchored: number;
+  /** Model input tokens for this case; the context delta is measured from it. */
+  inputTokens: number;
   ok: boolean;
 }
 
@@ -60,6 +62,7 @@ export interface EvalTotals {
   inline: number;
   claims: number;
   anchored: number;
+  inputTokens: number;
   recall: number;
   precision: number;
   anchorPrecision: number;
@@ -76,6 +79,8 @@ export interface EvalOptions {
   mode: "recorded" | "live";
   apiKey?: string;
   compare?: boolean;
+  /** Override `review.context` for the run, so off/auto can be compared. */
+  context?: ContextSetting;
 }
 
 const CASES_PATH = join(import.meta.dir, "..", "test", "eval", "cases", "cases.json");
@@ -172,6 +177,7 @@ async function runCase(
     mkdirSync(home, { recursive: true });
 
     const config = loadConfig({ cwd: root, home }).config;
+    if (options.context !== undefined) config.review.context = options.context;
     const diff = readDiff({ cwd: root, ignore: config.review.ignore });
     for (const want of testCase.expected) {
       const file = diff.files.find((candidate) => candidate.path === want.path);
@@ -183,6 +189,7 @@ async function runCase(
 
     let content: string;
     let client: ModelClient;
+    let inputTokens = 0;
     if (options.mode === "live") {
       if (options.apiKey === undefined || options.apiKey === "") {
         throw new Error("live eval requires OPENCODE_API_KEY");
@@ -198,6 +205,7 @@ async function runCase(
       });
       if (result.code !== 0) throw new Error(`case ${testCase.id}: review failed with exit ${result.code}`);
       content = live.captured();
+      inputTokens = result.report.model?.inputTokens ?? 0;
     } else {
       content = JSON.stringify(testCase.response);
       client = recordedClient(content);
@@ -209,6 +217,7 @@ async function runCase(
         toolPaths: {},
       });
       if (result.code !== 0) throw new Error(`case ${testCase.id}: review failed with exit ${result.code}`);
+      inputTokens = result.report.model?.inputTokens ?? 0;
       const parsed = parseModelReview(content, diff.files, 20);
       const reportIds = new Set(result.report.findings.map((finding) => finding.id));
       const lost = parsed.findings.filter((finding) => !reportIds.has(finding.id));
@@ -231,6 +240,7 @@ async function runCase(
         inline: 0,
         claims: 0,
         anchored: 0,
+        inputTokens,
         ok: testCase.expected.length === 0,
       };
     }
@@ -255,6 +265,7 @@ async function runCase(
       inline,
       claims: parsed.findings.length + parsed.dropped,
       anchored: parsed.findings.length,
+      inputTokens,
       ok: matched === testCase.expected.length && falsePositives === 0,
     };
   } finally {
@@ -280,6 +291,7 @@ function totalsFor(cases: readonly EvalCaseResult[]): EvalTotals {
     inline: sum((testCase) => testCase.inline),
     claims: anchored + dropped,
     anchored,
+    inputTokens: sum((testCase) => testCase.inputTokens),
     recall: expected === 0 ? 1 : matched / expected,
     precision: findings === 0 ? 1 : matched / findings,
     anchorPrecision: anchored + dropped === 0 ? 1 : anchored / (anchored + dropped),

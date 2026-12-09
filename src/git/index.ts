@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
  * The only module that shells out to git (single-writer rule). Everything else
@@ -59,6 +59,36 @@ export interface ReadDiffOptions {
 export interface RemoteInfo {
   owner: string;
   repo: string;
+}
+
+export interface GrepMatch {
+  path: string;
+  /** 1-based line in the working-tree file. */
+  line: number;
+  text: string;
+}
+
+export interface GrepOptions {
+  /** Treat the pattern as a fixed string instead of an extended regex. */
+  fixed?: boolean;
+  /** Match whole words only. */
+  word?: boolean;
+  /** Restrict the search to these paths (git pathspecs). */
+  pathspec?: readonly string[];
+  maxMatches?: number;
+}
+
+export interface RepoFile {
+  /** Repo-relative, POSIX separators. */
+  path: string;
+  content: string;
+  /** Number of lines in `content`. */
+  lines: number;
+}
+
+export interface ReadRepoFileOptions {
+  /** Refuse to read larger files; context retrieval has no use for them. */
+  maxBytes?: number;
 }
 
 export class GitError extends Error {
@@ -227,6 +257,114 @@ export function readRemote(cwd: string): RemoteInfo | undefined {
   if (ssh !== null) return { owner: ssh[1] ?? "", repo: ssh[2] ?? "" };
 
   return undefined;
+}
+
+/**
+ * Tracked and untracked-but-not-ignored paths, repo-relative with POSIX
+ * separators. Read-only: `git ls-files` never touches the index.
+ */
+export function listRepoFiles(cwd: string): string[] {
+  const output = gitText(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
+  return output
+    .split("\u0000")
+    .filter((path) => path !== "")
+    .map((path) => path.split(sep).join("/"));
+}
+
+/**
+ * `git grep -n` over the working tree (the single-writer rule lives here, so
+ * callers never spawn git themselves). No matches is an empty list, not an
+ * error; `-I` skips binary files. The pattern is passed with `-e`, so a symbol
+ * or path that starts with `-` is safe.
+ */
+export function grepRepo(cwd: string, pattern: string, options: GrepOptions = {}): GrepMatch[] {
+  if (pattern === "") return [];
+  const maxMatches = options.maxMatches ?? 200;
+  const args = ["grep", "--no-color", "-n", "-I"];
+  if (options.word === true) args.push("-w");
+  args.push(options.fixed === true ? "-F" : "-E", "-e", pattern, "--");
+  if (options.pathspec !== undefined) args.push(...options.pathspec);
+
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error) throw new GitError(`git grep failed: ${result.error.message}`);
+  // 1 means "no match" for git grep, not a failure.
+  if (result.status === 1) return [];
+  if (result.status !== 0) {
+    const detail = (result.stderr || result.stdout).trim();
+    throw new GitError(`git grep failed${detail === "" ? "" : `: ${detail}`}`);
+  }
+
+  const matches: GrepMatch[] = [];
+  for (const line of result.stdout.split("\n")) {
+    if (line === "") continue;
+    const match = /^(.+?):(\d+):(.*)$/.exec(line);
+    if (match === null) continue;
+    const path = match[1] ?? "";
+    const number = Number(match[2]);
+    if (path === "" || !Number.isFinite(number)) continue;
+    matches.push({ path: path.split(sep).join("/"), line: number, text: match[3] ?? "" });
+    if (matches.length >= maxMatches) break;
+  }
+  return matches;
+}
+
+/**
+ * Read one repo file for context retrieval. Returns `undefined` for a missing
+ * file, a directory, a binary file, an oversized file, or any path that
+ * resolves outside `cwd` (a `..` segment or a symlink that escapes the repo).
+ */
+export function readRepoFile(
+  cwd: string,
+  path: string,
+  options: ReadRepoFileOptions = {},
+): RepoFile | undefined {
+  if (path === "" || path.includes("\u0000") || isAbsolute(path)) return undefined;
+  const resolved = resolve(cwd, path);
+  const relPath = relative(cwd, resolved);
+  if (relPath === "" || relPath.startsWith("..") || isAbsolute(relPath)) return undefined;
+
+  let realRoot: string;
+  let realFile: string;
+  try {
+    realRoot = realpathSync(cwd);
+    realFile = realpathSync(resolved);
+  } catch {
+    return undefined;
+  }
+  if (realFile !== realRoot && !realFile.startsWith(`${realRoot}${sep}`)) return undefined;
+
+  const maxBytes = options.maxBytes ?? 256 * 1024;
+  let size: number;
+  try {
+    const stat = lstatSync(realFile);
+    if (!stat.isFile()) return undefined;
+    size = stat.size;
+  } catch {
+    return undefined;
+  }
+  if (size > maxBytes) return undefined;
+
+  const buffer = readFileSync(realFile);
+  const probe = buffer.subarray(0, 8_192);
+  if (probe.includes(0)) return undefined;
+
+  const content = buffer.toString("utf8");
+  return { path: relPath.split(sep).join("/"), content, lines: countLines(content) };
+}
+
+/**
+ * The D15 skip classifier, exported so context retrieval applies exactly the
+ * same lockfile/generated/vendor/ignore rules as the diff.
+ */
+export function skipReasonFor(
+  path: string,
+  options: { ignore?: readonly string[]; binary?: boolean } = {},
+): SkipReason | undefined {
+  return classify(path, options.binary ?? false, options.ignore ?? []);
 }
 
 function revParse(cwd: string, ref: string): string {

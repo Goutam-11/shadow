@@ -35,6 +35,8 @@ export function buildReport(input: {
   assessment?: readonly string[];
   /** True only when a test runner completed; see `testsRanFor`. */
   testsRan?: boolean;
+  /** Repo-context size and latency when `review.context: auto` (P1). */
+  context?: ReviewReport["context"];
 }): ReviewReport {
   const counts = countSeverities(input.findings);
   const effort = effortFor({
@@ -73,6 +75,7 @@ export function buildReport(input: {
       filesSkipped: input.skipped.map((file) => ({ path: file.path, reason: file.reason })),
       truncated: input.truncated.map((file) => ({ ...file })),
     },
+    ...(input.context === undefined ? {} : { context: input.context }),
     summary: {
       verdict: verdictFor(counts),
       oneLine: truncate(input.oneLine, 500),
