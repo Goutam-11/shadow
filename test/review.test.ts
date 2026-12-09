@@ -245,6 +245,8 @@ describe("shadow review — verifier pass (P2 #22)", () => {
             line: 42,
             severity: "blocker",
             title: "Manifest is written after bake() reads it",
+            verdict: "rejected",
+            reason: "bake() tolerates a missing manifest",
           },
         ],
       });

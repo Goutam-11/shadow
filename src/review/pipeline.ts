@@ -161,6 +161,10 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
           line: finding.line,
           severity: finding.severity,
           title: finding.title,
+          verdict: "rejected",
+          reason:
+            outcome.verdicts.find((verdict) => verdict.id === finding.id)?.reason ??
+            "no reason given",
         })),
       };
       verificationRequests = outcome.requests;

@@ -278,7 +278,7 @@ describe("verifier request", () => {
     expect(fake.users[0]).toContain("tool evidence title");
   });
 
-  test("only changed lines are marked + in a rendered hunk; context is not", async () => {
+  test("only the candidate anchor is marked, even inside a wide changed range", async () => {
     const candidate = finding({ line: 42, startLine: 42 });
     const fake = clientReturning(
       response(
@@ -290,16 +290,43 @@ describe("verifier request", () => {
 
     await verifyCandidates({
       candidates: [candidate],
-      files: [{ ...file, ranges: [{ start: 42, end: 43 }] }],
+      // A wide range: a naive renderer would mark every line 30–50 as changed.
+      files: [{ ...file, ranges: [{ start: 30, end: 50 }] }],
       toolFindings: [],
       modelClient: fake.client,
     });
 
     const prompt = fake.users[0] ?? "";
-    expect(prompt).toContain("\n42 + ");
-    expect(prompt).toContain("\n43 + ");
+    expect(prompt).toContain('anchored="42-42"');
+    expect(prompt).toContain("\n42 > ");
+    // Context lines, including ones inside the wide range, are not marked.
     expect(prompt).toContain("\n41   ");
-    expect(prompt).not.toContain("\n41 + ");
+    expect(prompt).toContain("\n43   ");
+    expect(prompt).not.toContain(" + ");
+  });
+
+  test("a multi-line anchor marks every anchored line and nothing else", async () => {
+    const candidate = finding({ line: 43, startLine: 42 });
+    const fake = clientReturning(
+      response(
+        JSON.stringify({
+          verdicts: [{ id: candidate.id, verdict: "confirmed", reason: "supported" }],
+        }),
+      ),
+    );
+
+    await verifyCandidates({
+      candidates: [candidate],
+      files: [file],
+      toolFindings: [],
+      modelClient: fake.client,
+    });
+
+    const prompt = fake.users[0] ?? "";
+    expect(prompt).toContain('anchored="42-43"');
+    expect(prompt).toContain("\n42 > ");
+    expect(prompt).toContain("\n43 > ");
+    expect(prompt).toContain("\n41   ");
   });
 
   test("a thrown model error (for example a request-guard refusal) propagates", async () => {

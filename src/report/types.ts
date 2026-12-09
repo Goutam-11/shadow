@@ -31,7 +31,15 @@ export interface VerificationSummary {
   /** Every candidate's verdict, in candidate order; the audit trail. */
   verdicts: VerificationRecord[];
   /** Findings the verifier rejected; kept here so a dropped blocker is auditable. */
-  dropped: Array<{ id: string; path: string; line: number; severity: Severity; title: string }>;
+  dropped: Array<{
+    id: string;
+    path: string;
+    line: number;
+    severity: Severity;
+    title: string;
+    verdict: "rejected";
+    reason: string;
+  }>;
 }
 
 export interface Finding {
