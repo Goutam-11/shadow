@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { readDiff } from "../src/git.ts";
 import { ModelError, createOpenCodeClient, type ModelClient } from "../src/model.ts";
 import { parseModelReview, reviewLocal } from "../src/review.ts";
-import type { ReviewReport } from "../src/report.ts";
+import { findingId, type ReviewReport } from "../src/report.ts";
 import { createSeededBugRepo } from "./fixtures/seeded-bug/setup.ts";
 
 function findRuff(): string | undefined {
@@ -335,6 +335,92 @@ describe("shadow review — verifier pass (P2 #22)", () => {
       expect(review.report.verification?.uncertain).toBe(1);
       expect(review.report.verification?.confirmed).toBe(0);
       expect(review.report.verification?.verdicts[0]?.verdict).toBe("uncertain");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("dropped[] lists only rejected candidates when verdicts are mixed", async () => {
+    const fixture = verifierFixture();
+    try {
+      const raw = [
+        {
+          rule: "logic/a",
+          severity: "blocker",
+          line: 40,
+          confidence: "high",
+          title: "rejected candidate",
+        },
+        {
+          rule: "logic/b",
+          severity: "major",
+          line: 41,
+          confidence: "high",
+          title: "confirmed candidate",
+        },
+        {
+          rule: "logic/c",
+          severity: "major",
+          line: 42,
+          confidence: "high",
+          title: "uncertain candidate",
+        },
+      ];
+      const content = JSON.stringify({
+        summary: { oneLine: "three candidates" },
+        walkthrough: { files: [], diagram: "flowchart LR\n  A-->B", assessment: [] },
+        findings: raw.map((entry) => ({
+          rule: entry.rule,
+          severity: entry.severity,
+          category: "bug",
+          path: "src/install.ts",
+          line: entry.line,
+          side: "RIGHT",
+          title: entry.title,
+          body: `body for ${entry.title}`,
+          evidence: "model",
+          confidence: entry.confidence,
+        })),
+      });
+      const ids = raw.map((entry) => findingId("src/install.ts", entry.rule, entry.title));
+      const verifier = JSON.stringify({
+        verdicts: [
+          { id: ids[0], verdict: "rejected", reason: "not a real problem" },
+          { id: ids[1], verdict: "confirmed", reason: "real" },
+          { id: ids[2], verdict: "uncertain", reason: "not enough context" },
+        ],
+      });
+      const staged = stagedClient(content, verifier);
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      expect(review.report.verification).toMatchObject({
+        candidates: 3,
+        confirmed: 1,
+        rejected: 1,
+        uncertain: 1,
+        dropped: [
+          {
+            id: ids[0],
+            path: "src/install.ts",
+            line: 40,
+            severity: "blocker",
+            title: "rejected candidate",
+            verdict: "rejected",
+            reason: "not a real problem",
+          },
+        ],
+      });
+      expect(review.report.findings.some((finding) => finding.rule === "logic/a")).toBe(false);
+      expect(review.report.findings.some((finding) => finding.rule === "logic/b")).toBe(true);
+      expect(review.report.findings.find((finding) => finding.rule === "logic/c")?.confidence).toBe(
+        "medium",
+      );
     } finally {
       fixture.cleanup();
     }
