@@ -204,6 +204,8 @@ interface ReviewReport {
     uncertain: number;
     requests: number;         // model requests the pass spent (retries included)
     verdicts: Array<{ id: string; verdict: 'confirmed' | 'rejected' | 'uncertain'; reason: string }>;
+    // Rejected findings are removed from findings[]; these fields keep them auditable.
+    dropped: Array<{ id: string; path: string; line: number; severity: Severity; title: string }>;
   };
   error?: { stage: 'model' | 'tools' | 'github'; message: string; tried: number };
 }

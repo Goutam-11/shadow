@@ -146,7 +146,8 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         toolFindings,
         modelClient: options.modelClient,
       });
-      modelFindings = applyVerdicts(modelFindings, outcome.verdicts).findings;
+      const applied = applyVerdicts(modelFindings, outcome.verdicts);
+      modelFindings = applied.findings;
       verification = {
         candidates: candidates.length,
         confirmed: outcome.verdicts.filter((verdict) => verdict.verdict === "confirmed").length,
@@ -154,6 +155,13 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         uncertain: outcome.verdicts.filter((verdict) => verdict.verdict === "uncertain").length,
         requests: outcome.requests,
         verdicts: outcome.verdicts,
+        dropped: applied.removed.map((finding) => ({
+          id: finding.id,
+          path: finding.path,
+          line: finding.line,
+          severity: finding.severity,
+          title: finding.title,
+        })),
       };
       verificationRequests = outcome.requests;
       verificationInputTokens = outcome.usage.inputTokens;

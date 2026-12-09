@@ -98,7 +98,6 @@ export function parseVerdicts(
   const candidateIds = new Set(candidates.map((candidate) => candidate.id));
   const byId = new Map<string, VerdictRecord>();
   for (const raw of root.verdicts) {
-    if (byId.size >= candidateIds.size) break;
     if (!isRecord(raw)) continue;
     const id = typeof raw.id === "string" ? raw.id : undefined;
     if (id === undefined || !candidateIds.has(id)) continue;

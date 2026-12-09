@@ -238,6 +238,15 @@ describe("shadow review — verifier pass (P2 #22)", () => {
             reason: "bake() tolerates a missing manifest",
           },
         ],
+        dropped: [
+          {
+            id: fixture.blockerId,
+            path: "src/install.ts",
+            line: 42,
+            severity: "blocker",
+            title: "Manifest is written after bake() reads it",
+          },
+        ],
       });
       // D5: both calls are counted, tokens and requests.
       expect(review.report.model?.requests).toBe(2);

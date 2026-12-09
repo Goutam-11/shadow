@@ -89,13 +89,12 @@ describe("verifier candidates", () => {
     expect(selectVerifyCandidates(findings).map((candidate) => candidate.id)).toEqual(["aaa", "bbb"]);
   });
 
-  test("the candidate cap is bounded to 5–8 per review", () => {
-    expect(MAX_VERIFY_CANDIDATES).toBeGreaterThanOrEqual(5);
-    expect(MAX_VERIFY_CANDIDATES).toBeLessThanOrEqual(8);
+  test("the candidate cap is the documented 6 (inside the 5–8 band)", () => {
+    expect(MAX_VERIFY_CANDIDATES).toBe(6);
     const many = Array.from({ length: 12 }, (_, index) =>
       finding({ id: `find${index}`, severity: "major", path: `src/f${index}.ts`, line: 1 }),
     );
-    expect(selectVerifyCandidates(many)).toHaveLength(MAX_VERIFY_CANDIDATES);
+    expect(selectVerifyCandidates(many)).toHaveLength(6);
   });
 
   test("nothing to verify means no model call at all", async () => {
@@ -203,6 +202,28 @@ describe("verifier output is untrusted", () => {
     );
   });
 
+  test("unknown or duplicate ids before a candidate do not stop later verdicts", () => {
+    const first = finding({ id: "aaaa" });
+    const second = finding({ id: "bbbb", severity: "major", path: "src/x.ts", line: 9 });
+    const verdicts = parseVerdicts(
+      JSON.stringify({
+        verdicts: [
+          { id: "deadbeef", verdict: "confirmed", reason: "invented" },
+          { id: "aaaa", verdict: "confirmed", reason: "first answer wins" },
+          { id: "aaaa", verdict: "rejected", reason: "duplicate" },
+          { id: "bbbb", verdict: "rejected", reason: "second candidate answer" },
+        ],
+      }),
+      [first, second],
+      1,
+    );
+
+    expect(verdicts).toEqual([
+      { id: "aaaa", verdict: "confirmed", reason: "first answer wins" },
+      { id: "bbbb", verdict: "rejected", reason: "second candidate answer" },
+    ]);
+  });
+
   test("a verdict outside the enum is skipped, not trusted", () => {
     const verdicts = parseVerdicts(
       JSON.stringify({ verdicts: [{ id: finding().id, verdict: "maybe", reason: "?" }] }),
@@ -255,6 +276,30 @@ describe("verifier request", () => {
     expect(fake.users[0]).toContain("<hunk");
     expect(fake.users[0]).toContain("line 42");
     expect(fake.users[0]).toContain("tool evidence title");
+  });
+
+  test("only changed lines are marked + in a rendered hunk; context is not", async () => {
+    const candidate = finding({ line: 42, startLine: 42 });
+    const fake = clientReturning(
+      response(
+        JSON.stringify({
+          verdicts: [{ id: candidate.id, verdict: "confirmed", reason: "supported" }],
+        }),
+      ),
+    );
+
+    await verifyCandidates({
+      candidates: [candidate],
+      files: [{ ...file, ranges: [{ start: 42, end: 43 }] }],
+      toolFindings: [],
+      modelClient: fake.client,
+    });
+
+    const prompt = fake.users[0] ?? "";
+    expect(prompt).toContain("\n42 + ");
+    expect(prompt).toContain("\n43 + ");
+    expect(prompt).toContain("\n41   ");
+    expect(prompt).not.toContain("\n41 + ");
   });
 
   test("a thrown model error (for example a request-guard refusal) propagates", async () => {

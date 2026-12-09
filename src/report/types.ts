@@ -30,6 +30,8 @@ export interface VerificationSummary {
   requests: number;
   /** Every candidate's verdict, in candidate order; the audit trail. */
   verdicts: VerificationRecord[];
+  /** Findings the verifier rejected; kept here so a dropped blocker is auditable. */
+  dropped: Array<{ id: string; path: string; line: number; severity: Severity; title: string }>;
 }
 
 export interface Finding {
