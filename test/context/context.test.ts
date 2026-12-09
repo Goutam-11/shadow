@@ -279,8 +279,38 @@ describe("buildContext", () => {
     expect(paths).toContain("src/small.ts");
     expect(paths).not.toContain("src/big.ts");
     expect(context.excerpts.length).toBeGreaterThan(0);
-    expect(context.dropped).toContain("src/big.ts");
+    // `dropped` is filled only by the token-budget branch, so this proves the
+    // big file was rejected for budget, not by the file or line caps.
+    expect(context.dropped).toEqual(["src/big.ts"]);
     expect(context.estimatedTokens).toBeLessThanOrEqual(60);
+    expect(context.lines).toBeLessThan(400);
+  });
+
+  test("the aggregate git-grep cap bounds work across many files and exports", () => {
+    const base: Record<string, string> = {};
+    const changed: Record<string, string> = {};
+    for (let file = 0; file < 3; file += 1) {
+      const exports: string[] = [];
+      for (let index = 0; index < 20; index += 1) {
+        const symbol = `sym${file}x${index}`;
+        exports.push(`export const ${symbol} = ${index};`);
+        base[`callers/${symbol}.ts`] =
+          `import { ${symbol} } from "../src/many-${file}";\n\nexport const used${index} = ${symbol};\n`;
+      }
+      changed[`src/many-${file}.ts`] = `${exports.join("\n")}\n`;
+    }
+    const env = repo(base, "review:\n  context: auto\n");
+    overlay(env, changed);
+
+    const config = configFor(env);
+    const context = buildContext({
+      cwd: env.root,
+      files: workingDiff(env, config).files,
+      config,
+    });
+    // 60 exported symbols (3 files x 20) must not spawn 60 greps.
+    expect(context.greps).toBe(40);
+    expect(context.greps).toBeLessThan(60);
   });
 
   test("reports a retrieval failure instead of throwing", () => {

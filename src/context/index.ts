@@ -44,6 +44,8 @@ export interface RepoContext {
   /** Rough token estimate for the rendered excerpts (chars / 4). */
   estimatedTokens: number;
   latencyMs: number;
+  /** `git grep` calls made; bounded by MAX_GREP_CALLS across all files. */
+  greps: number;
   /** Candidates skipped because an excerpt would exceed the token budget. */
   dropped: string[];
   /** Set when retrieval failed; the review continues without context. */
@@ -115,6 +117,7 @@ export function buildContext(input: BuildContextInput): RepoContext {
     lines: 0,
     estimatedTokens: 0,
     latencyMs: Math.round(performance.now() - started),
+    greps: 0,
     dropped: [],
   });
 
@@ -122,7 +125,7 @@ export function buildContext(input: BuildContextInput): RepoContext {
     const changed = new Set(input.files.map((file) => file.path));
     const repoFiles = listRepoFiles(input.cwd);
     const ignore = input.config.review.ignore;
-    const candidates = collectCandidates({
+    const { candidates, greps } = collectCandidates({
       cwd: input.cwd,
       files: input.files,
       changed,
@@ -170,6 +173,7 @@ export function buildContext(input: BuildContextInput): RepoContext {
       lines,
       estimatedTokens,
       latencyMs: Math.round(performance.now() - started),
+      greps,
       dropped,
     };
   } catch (error) {
@@ -186,7 +190,7 @@ function collectCandidates(input: {
   changed: ReadonlySet<string>;
   repoFiles: readonly string[];
   ignore: readonly string[];
-}): Candidate[] {
+}): { candidates: Candidate[]; greps: number } {
   const imports: Candidate[] = [];
   const callers: Candidate[] = [];
   const tests: Candidate[] = [];
@@ -243,7 +247,7 @@ function collectCandidates(input: {
   }
 
   // A test file that also matches a caller grep keeps the more specific reason.
-  return [...dedupe(imports), ...dedupe(tests), ...dedupe(callers)];
+  return { candidates: [...dedupe(imports), ...dedupe(tests), ...dedupe(callers)], greps };
 }
 
 /** One candidate per path, keeping the highest-priority reason. */

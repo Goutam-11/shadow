@@ -159,7 +159,8 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
           : "";
       risks.push(
         `repo context: ${context.excerpts.length} file(s), ${context.lines} line(s), ` +
-          `~${formatThousands(context.estimatedTokens)} tokens, ${context.latencyMs} ms${budgetNote}`,
+          `~${formatThousands(context.estimatedTokens)} tokens, ${context.greps} grep call(s), ` +
+          `${context.latencyMs} ms${budgetNote}`,
       );
     }
   }

@@ -202,6 +202,7 @@ describe("prompt", () => {
       lines: 3,
       estimatedTokens: 40,
       latencyMs: 7,
+      greps: 2,
       dropped: [],
     };
     const prompt = buildUserPrompt({
@@ -262,6 +263,7 @@ describe("prompt", () => {
       lines: 3,
       estimatedTokens: 30,
       latencyMs: 5,
+      greps: 1,
       dropped: [],
     };
     const prompt = buildUserPrompt({
