@@ -3,7 +3,12 @@ import { readDiff } from "../git.ts";
 import { SYSTEM_PROMPT, buildUserPrompt } from "../prompt.ts";
 import { serialiseReport, sortFindings, type VerificationSummary } from "../report.ts";
 import { runTools } from "../tools.ts";
-import { applyVerdicts, selectVerifyCandidates, verifyCandidates } from "../verify.ts";
+import {
+  MAX_VERIFY_CANDIDATES,
+  applyVerdicts,
+  selectVerifyCandidates,
+  verifyCandidates,
+} from "../verify.ts";
 import { buildReport, dedupe, testsRanFor, walkthroughFilesFor } from "./build.ts";
 import { diagramFor } from "./mermaid.ts";
 import { filterFindings, parseModelReview } from "./parse.ts";
@@ -182,6 +187,15 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         `${verification.rejected} rejected, ${verification.uncertain} uncertain; rejected findings were ` +
         `dropped and uncertain ones had confidence lowered (D5: the pass spent ${verification.requests} request(s))`,
     );
+    // A rejected blocker flips the check to success by design (P2); name it and
+    // its reason in the walkthrough so a human can audit the gate change. The
+    // list is bounded by the candidate cap.
+    for (const dropped of verification.dropped.slice(0, MAX_VERIFY_CANDIDATES)) {
+      risks.push(
+        `verifier rejected ${dropped.severity} ${dropped.path}:${dropped.line} ` +
+          `"${dropped.title.replace(/\s+/g, " ")}": ${dropped.reason.replace(/\s+/g, " ")}`,
+      );
+    }
   }
   if (parsed.walkthroughMissing) {
     risks.push("the model omitted the walkthrough; files and diagram were generated from the diff");

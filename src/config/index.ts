@@ -310,7 +310,7 @@ function validateReview(raw: unknown, file: string): PlainObject {
   }
 
   if ("verify" in raw) {
-    if (raw.verify === "off" || raw.verify === false) {
+    if (raw.verify === "off") {
       out.verify = "off";
     } else if (raw.verify === "candidates") {
       out.verify = "candidates";

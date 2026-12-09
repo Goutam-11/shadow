@@ -269,6 +269,33 @@ describe("shadow review — verifier pass (P2 #22)", () => {
     }
   });
 
+  test("a rejected blocker produces a visible walkthrough note", async () => {
+    const fixture = verifierFixture();
+    try {
+      const staged = stagedClient(
+        fixture.content,
+        verdictContent(fixture.blockerId, "rejected", "bake() tolerates a missing manifest"),
+      );
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      expect(review.report.walkthrough.risks).toContain(
+        'verifier rejected blocker src/install.ts:42 "Manifest is written after bake() reads it": bake() tolerates a missing manifest',
+      );
+      // max 6 candidate notes, so one rejected candidate is one note.
+      expect(
+        review.report.walkthrough.risks.filter((risk) => risk.startsWith("verifier rejected ")),
+      ).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
   test("a confirmed blocker survives and still fails the check", async () => {
     const fixture = verifierFixture();
     try {

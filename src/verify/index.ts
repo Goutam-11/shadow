@@ -161,6 +161,10 @@ export function applyVerdicts(
   return { findings: kept, removed };
 }
 
+/**
+ * `src/report` has no confidence-ordering helper (only `SEVERITY_ORDER`), so
+ * this is the one place a verifier downgrade moves the ladder.
+ */
 function downgradeConfidence(confidence: Confidence): Confidence {
   if (confidence === "high") return "medium";
   if (confidence === "medium") return "low";
