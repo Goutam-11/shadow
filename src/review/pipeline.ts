@@ -150,12 +150,18 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     );
   }
   if (context !== undefined) {
-    risks.push(
-      context.error === undefined
-        ? `repo context: ${context.excerpts.length} file(s), ${context.lines} line(s), ` +
-            `~${formatThousands(context.estimatedTokens)} tokens, ${context.latencyMs} ms`
-        : `repo context: retrieval failed (${context.error}); the review ran without it`,
-    );
+    if (context.error !== undefined) {
+      risks.push(`repo context: retrieval failed (${context.error}); the review ran without it`);
+    } else {
+      const budgetNote =
+        context.dropped.length > 0
+          ? `; ${context.dropped.length} candidate(s) skipped for the token budget`
+          : "";
+      risks.push(
+        `repo context: ${context.excerpts.length} file(s), ${context.lines} line(s), ` +
+          `~${formatThousands(context.estimatedTokens)} tokens, ${context.latencyMs} ms${budgetNote}`,
+      );
+    }
   }
 
   const report = buildReport({

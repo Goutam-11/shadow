@@ -44,6 +44,8 @@ export interface RepoContext {
   /** Rough token estimate for the rendered excerpts (chars / 4). */
   estimatedTokens: number;
   latencyMs: number;
+  /** Candidates skipped because an excerpt would exceed the token budget. */
+  dropped: string[];
   /** Set when retrieval failed; the review continues without context. */
   error?: string;
 }
@@ -113,6 +115,7 @@ export function buildContext(input: BuildContextInput): RepoContext {
     lines: 0,
     estimatedTokens: 0,
     latencyMs: Math.round(performance.now() - started),
+    dropped: [],
   });
 
   try {
@@ -128,6 +131,7 @@ export function buildContext(input: BuildContextInput): RepoContext {
     });
 
     const excerpts: ContextExcerpt[] = [];
+    const dropped: string[] = [];
     let lines = 0;
     let estimatedTokens = 0;
     const maxTokens = Math.max(0, input.config.budget.contextTokens);
@@ -151,7 +155,10 @@ export function buildContext(input: BuildContextInput): RepoContext {
       const cost = estimateTokens(excerpt.content) + 8;
       // Skip an excerpt that would blow the token budget; a later, smaller
       // candidate may still fit (the list is priority-ordered, not size-ordered).
-      if (estimatedTokens + cost > maxTokens) continue;
+      if (estimatedTokens + cost > maxTokens) {
+        dropped.push(candidate.path);
+        continue;
+      }
 
       excerpts.push(excerpt);
       lines += excerpt.end - excerpt.start + 1;
@@ -163,6 +170,7 @@ export function buildContext(input: BuildContextInput): RepoContext {
       lines,
       estimatedTokens,
       latencyMs: Math.round(performance.now() - started),
+      dropped,
     };
   } catch (error) {
     return {

@@ -202,6 +202,7 @@ describe("prompt", () => {
       lines: 3,
       estimatedTokens: 40,
       latencyMs: 7,
+      dropped: [],
     };
     const prompt = buildUserPrompt({
       files: [file],
@@ -261,6 +262,7 @@ describe("prompt", () => {
       lines: 3,
       estimatedTokens: 30,
       latencyMs: 5,
+      dropped: [],
     };
     const prompt = buildUserPrompt({
       files: [file],

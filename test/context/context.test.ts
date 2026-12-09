@@ -278,6 +278,8 @@ describe("buildContext", () => {
     const paths = context.excerpts.map((excerpt) => excerpt.path);
     expect(paths).toContain("src/small.ts");
     expect(paths).not.toContain("src/big.ts");
+    expect(context.excerpts.length).toBeGreaterThan(0);
+    expect(context.dropped).toContain("src/big.ts");
     expect(context.estimatedTokens).toBeLessThanOrEqual(60);
   });
 
@@ -426,5 +428,29 @@ describe("pipeline with context: the bug lives only in the caller", () => {
       "src/pricing.ts:4",
     );
     expect(on.report.walkthrough.risks.some((note) => note.startsWith("repo context:"))).toBe(true);
+  }, 30_000);
+
+  test("the walkthrough note names the token budget when a candidate is dropped", async () => {
+    const big = Array.from({ length: 120 }, (_, index) => `export const line${index} = ${index};`).join("\n");
+    const env = repo(
+      { "src/big.ts": `${big}\n`, "src/small.ts": "export const small = 1;\n" },
+      "review:\n  context: auto\nbudget:\n  contextTokens: 60\n",
+    );
+    overlay(env, {
+      "src/main.ts": 'import { line0 } from "./big";\nimport { small } from "./small";\n\nexport const value = small;\n',
+    });
+    const model = scriptedModel(() => cleanReview);
+    const result = await reviewLocal({
+      cwd: env.root,
+      config: configFor(env),
+      modelClient: model.client,
+      format: "json",
+      toolPaths: {},
+    });
+
+    const note = result.report.walkthrough.risks.find((entry) => entry.startsWith("repo context:"));
+    expect(note).toBeDefined();
+    expect(note).toContain("candidate(s) skipped for the token budget");
+    expect(result.report.context?.files).toBeGreaterThan(0);
   }, 30_000);
 });
