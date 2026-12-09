@@ -11,6 +11,34 @@ export type MergeRisk = "minimal" | "low" | "moderate" | "high" | "critical";
 export type Category = "bug" | "security" | "perf" | "maintainability" | "style" | "docs" | "test";
 export type Confidence = "high" | "medium" | "low";
 
+/** P2 (#22): one verifier answer per candidate. Audit only, never a severity. */
+export type VerifyVerdict = "confirmed" | "rejected" | "uncertain";
+
+export interface VerificationRecord {
+  /** The candidate finding id; the verifier may not introduce any other id. */
+  id: string;
+  verdict: VerifyVerdict;
+  reason: string;
+}
+
+export interface VerificationSummary {
+  candidates: number;
+  confirmed: number;
+  rejected: number;
+  uncertain: number;
+  /** HTTP requests the verifier pass spent, retries included (D5 accounting). */
+  requests: number;
+  /** Every candidate's verdict, in candidate order; the audit trail. */
+  verdicts: VerificationRecord[];
+  /** Findings the verifier rejected; kept here so a dropped blocker is auditable. */
+  dropped: Array<
+    Pick<Finding, "id" | "path" | "line" | "severity" | "title"> & {
+      verdict: "rejected";
+      reason: string;
+    }
+  >;
+}
+
 export interface Finding {
   /** sha1(`${path}:${rule}:${normalise(title)}`).slice(0, 8); line is mutable metadata. */
   id: string;
@@ -45,7 +73,14 @@ export interface ReviewReport {
   };
   /** ISO 8601 UTC. */
   generatedAt: string;
-  model: { id: string; provider: "opencode-go"; inputTokens: number; outputTokens: number } | null;
+  model: {
+    id: string;
+    provider: "opencode-go";
+    inputTokens: number;
+    outputTokens: number;
+    /** Model HTTP requests this report spent, retries and the verifier included. */
+    requests?: number;
+  } | null;
   diff: {
     filesReviewed: number;
     filesSkipped: Array<{ path: string; reason: SkipReason }>;
@@ -77,6 +112,8 @@ export interface ReviewReport {
     assessment?: string[];
   };
   findings: Finding[];
+  /** Present only when `review.verify: candidates` actually ran the pass. */
+  verification?: VerificationSummary;
   error?: { stage: "model" | "tools" | "github"; message: string; tried: number };
 }
 

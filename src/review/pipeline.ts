@@ -1,8 +1,14 @@
 import { buildContext } from "../context.ts";
 import { readDiff } from "../git.ts";
 import { SYSTEM_PROMPT, buildUserPrompt } from "../prompt.ts";
-import { serialiseReport, sortFindings } from "../report.ts";
+import { serialiseReport, sortFindings, type VerificationSummary } from "../report.ts";
 import { runTools } from "../tools.ts";
+import {
+  MAX_VERIFY_CANDIDATES,
+  applyVerdicts,
+  selectVerifyCandidates,
+  verifyCandidates,
+} from "../verify.ts";
 import { buildReport, dedupe, testsRanFor, walkthroughFilesFor } from "./build.ts";
 import { diagramFor } from "./mermaid.ts";
 import { filterFindings, parseModelReview } from "./parse.ts";
@@ -127,10 +133,70 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
 
   const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
   const parsed = parseModelReview(response.content, diff.files, findingCap);
-  const modelFindings = filterFindings(parsed.findings, options.config, suppressed);
+  let modelFindings = filterFindings(parsed.findings, options.config, suppressed);
+
+  // P2 (#22): one bounded refutation pass over the candidate findings. Tool
+  // findings are deterministic evidence and are never re-judged. A model or
+  // guard failure propagates: verification is never silently skipped.
+  let verification: VerificationSummary | undefined;
+  let verificationRequests = 0;
+  let verificationInputTokens = 0;
+  let verificationOutputTokens = 0;
+  if (options.config.review.verify === "candidates") {
+    const candidates = selectVerifyCandidates(modelFindings);
+    if (candidates.length > 0) {
+      const outcome = await verifyCandidates({
+        candidates,
+        files: diff.files,
+        toolFindings,
+        modelClient: options.modelClient,
+      });
+      const applied = applyVerdicts(modelFindings, outcome.verdicts);
+      modelFindings = applied.findings;
+      verification = {
+        candidates: candidates.length,
+        confirmed: outcome.verdicts.filter((verdict) => verdict.verdict === "confirmed").length,
+        rejected: outcome.verdicts.filter((verdict) => verdict.verdict === "rejected").length,
+        uncertain: outcome.verdicts.filter((verdict) => verdict.verdict === "uncertain").length,
+        requests: outcome.requests,
+        verdicts: outcome.verdicts,
+        dropped: applied.removed.map((finding) => ({
+          id: finding.id,
+          path: finding.path,
+          line: finding.line,
+          severity: finding.severity,
+          title: finding.title,
+          verdict: "rejected",
+          reason:
+            outcome.verdicts.find((verdict) => verdict.id === finding.id)?.reason ??
+            "no reason given",
+        })),
+      };
+      verificationRequests = outcome.requests;
+      verificationInputTokens = outcome.usage.inputTokens;
+      verificationOutputTokens = outcome.usage.outputTokens;
+    }
+  }
+
   const findings = dedupe(sortFindings([...toolFindings, ...modelFindings]));
 
   const risks = [...parsed.walkthrough.risks, ...tools.notes];
+  if (verification !== undefined) {
+    risks.push(
+      `verifier: ${verification.candidates} candidate(s) checked — ${verification.confirmed} confirmed, ` +
+        `${verification.rejected} rejected, ${verification.uncertain} uncertain; rejected findings were ` +
+        `dropped and uncertain ones had confidence lowered (D5: the pass spent ${verification.requests} request(s))`,
+    );
+    // A rejected blocker flips the check to success by design (P2); name it and
+    // its reason in the walkthrough so a human can audit the gate change. The
+    // list is bounded by the candidate cap.
+    for (const dropped of verification.dropped.slice(0, MAX_VERIFY_CANDIDATES)) {
+      risks.push(
+        `verifier rejected ${dropped.severity} ${dropped.path}:${dropped.line} ` +
+          `"${dropped.title.replace(/\s+/g, " ")}": ${dropped.reason.replace(/\s+/g, " ")}`,
+      );
+    }
+  }
   if (parsed.walkthroughMissing) {
     risks.push("the model omitted the walkthrough; files and diagram were generated from the diff");
   }
@@ -174,8 +240,10 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     model: {
       id: response.model,
       provider: "opencode-go",
-      inputTokens: response.usage.inputTokens,
-      outputTokens: response.usage.outputTokens,
+      inputTokens: response.usage.inputTokens + verificationInputTokens,
+      outputTokens: response.usage.outputTokens + verificationOutputTokens,
+      // D5 accounting: retries and the verifier pass are real requests.
+      requests: response.attempts + verificationRequests,
     },
     oneLine:
       parsed.oneLine.trim() !== ""
@@ -193,6 +261,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     assessment: parsed.walkthrough.assessment,
     testsRan,
     ...(contextStats === undefined ? {} : { context: contextStats }),
+    ...(verification === undefined ? {} : { verification }),
     ...(options.target === undefined ? {} : { pr: options.target }),
   });
 

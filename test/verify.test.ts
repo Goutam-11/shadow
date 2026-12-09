@@ -1,0 +1,343 @@
+import { describe, expect, test } from "bun:test";
+import type { DiffFile } from "../src/git.ts";
+import { ModelError, type ModelClient, type ModelResponse } from "../src/model.ts";
+import type { Finding } from "../src/report.ts";
+import {
+  MAX_VERIFY_CANDIDATES,
+  applyVerdicts,
+  parseVerdicts,
+  selectVerifyCandidates,
+  verifyCandidates,
+} from "../src/verify.ts";
+
+const file: DiffFile = {
+  path: "src/install.ts",
+  status: "modified",
+  additions: 1,
+  deletions: 0,
+  keptLines: 1,
+  ranges: [{ start: 42, end: 45 }],
+  content: ["line 1", ...Array.from({ length: 40 }, (_, index) => `line ${index + 2}`), "line 42", "line 43"].join("\n"),
+  truncated: false,
+  totalLines: 1,
+};
+
+function finding(overrides: Partial<Finding> = {}): Finding {
+  return {
+    id: "7c31a4e2",
+    rule: "logic/ordering",
+    severity: "blocker",
+    category: "bug",
+    path: "src/install.ts",
+    line: 42,
+    startLine: 42,
+    side: "RIGHT",
+    title: "Manifest is written after bake() reads it",
+    body: "bake() reads the manifest, but the write runs after the call.",
+    evidence: "model: cross-file read of src/bake.ts",
+    confidence: "high",
+    ...overrides,
+  };
+}
+
+function clientReturning(...responses: Array<ModelResponse | Error>): {
+  client: ModelClient;
+  calls: number;
+  requests: string[];
+  users: string[];
+} {
+  const state = { calls: 0, requests: [] as string[], users: [] as string[] };
+  const client: ModelClient = {
+    async complete(request) {
+      state.requests.push(request.system);
+      state.users.push(request.user);
+      const response = responses[state.calls];
+      state.calls += 1;
+      if (response === undefined) throw new Error("unexpected extra model call");
+      if (response instanceof Error) throw response;
+      return response;
+    },
+  };
+  return {
+    client,
+    get calls() {
+      return state.calls;
+    },
+    requests: state.requests,
+    users: state.users,
+  };
+}
+
+function response(content: string): ModelResponse {
+  return {
+    content,
+    usage: { inputTokens: 100, outputTokens: 20 },
+    model: "deepseek-v4.1-flash",
+    attempts: 1,
+  };
+}
+
+describe("verifier candidates", () => {
+  test("only blockers and majors are candidates, and the cap keeps the worst first", () => {
+    const findings = [
+      finding({ id: "bbb", severity: "major", path: "b.ts", line: 1 }),
+      finding({ id: "aaa", severity: "blocker", path: "a.ts", line: 1 }),
+      finding({ id: "ccc", severity: "minor", path: "c.ts", line: 1 }),
+      finding({ id: "ddd", severity: "nit", path: "d.ts", line: 1 }),
+    ];
+
+    expect(selectVerifyCandidates(findings).map((candidate) => candidate.id)).toEqual(["aaa", "bbb"]);
+  });
+
+  test("the candidate cap is the documented 6 (inside the 5–8 band)", () => {
+    expect(MAX_VERIFY_CANDIDATES).toBe(6);
+    const many = Array.from({ length: 12 }, (_, index) =>
+      finding({ id: `find${index}`, severity: "major", path: `src/f${index}.ts`, line: 1 }),
+    );
+    expect(selectVerifyCandidates(many)).toHaveLength(6);
+  });
+
+  test("nothing to verify means no model call at all", async () => {
+    const fake = clientReturning(response("{}"));
+    const outcome = await verifyCandidates({
+      candidates: [],
+      files: [file],
+      toolFindings: [],
+      modelClient: fake.client,
+    });
+
+    expect(outcome.verdicts).toEqual([]);
+    expect(outcome.requests).toBe(0);
+    expect(fake.calls).toBe(0);
+  });
+});
+
+describe("verifier output is untrusted", () => {
+  test("a fabricated id is ignored and cannot add a finding", () => {
+    const candidate = finding();
+    const verdicts = parseVerdicts(
+      JSON.stringify({
+        verdicts: [
+          { id: "deadbeef", verdict: "confirmed", reason: "looks real" },
+          { id: candidate.id, verdict: "confirmed", reason: "the write does run after bake()" },
+        ],
+      }),
+      [candidate],
+      1,
+    );
+
+    expect(verdicts).toEqual([
+      { id: candidate.id, verdict: "confirmed", reason: "the write does run after bake()" },
+    ]);
+    // Applying a verdict can only keep the candidate set as it was.
+    const applied = applyVerdicts([candidate], verdicts);
+    expect(applied.findings.map((entry) => entry.id)).toEqual([candidate.id]);
+  });
+
+  test("a new path and line from the verifier are ignored, and a missing verdict is uncertain", () => {
+    const candidate = finding();
+    const verdicts = parseVerdicts(
+      JSON.stringify({
+        verdicts: [
+          {
+            id: candidate.id,
+            verdict: "confirmed",
+            reason: "confirmed",
+            path: "src/other.ts",
+            line: 7,
+            startLine: 1,
+          },
+          { id: "deadbeef", path: "src/new.ts", line: 3, verdict: "confirmed", reason: "invented" },
+        ],
+      }),
+      [candidate, finding({ id: "22222222", severity: "major", path: "src/x.ts", line: 9 })],
+      1,
+    );
+
+    expect(verdicts).toHaveLength(2);
+    expect(verdicts[0]).toEqual({ id: candidate.id, verdict: "confirmed", reason: "confirmed" });
+    expect(verdicts[1]?.verdict).toBe("uncertain");
+    expect(verdicts[1]?.reason).toContain("no verdict");
+
+    const applied = applyVerdicts([candidate], verdicts);
+    expect(applied.findings[0]?.path).toBe("src/install.ts");
+    expect(applied.findings[0]?.line).toBe(42);
+  });
+
+  test("a rejected candidate is dropped; confirmed stays; uncertain lowers confidence", () => {
+    const rejected = finding({ id: "aaaa", severity: "blocker", confidence: "high" });
+    const confirmed = finding({ id: "bbbb", severity: "major", confidence: "high" });
+    const uncertainHigh = finding({ id: "cccc", severity: "major", confidence: "high" });
+    const uncertainMedium = finding({ id: "dddd", severity: "major", confidence: "medium" });
+    const uncertainLow = finding({ id: "eeee", severity: "major", confidence: "low" });
+    const untouched = finding({ id: "ffff", severity: "minor", confidence: "high" });
+
+    const applied = applyVerdicts(
+      [rejected, confirmed, uncertainHigh, uncertainMedium, uncertainLow, untouched],
+      [
+        { id: "aaaa", verdict: "rejected", reason: "the order is fine" },
+        { id: "bbbb", verdict: "confirmed", reason: "supported" },
+        { id: "cccc", verdict: "uncertain", reason: "needs cross-file context" },
+        { id: "dddd", verdict: "uncertain", reason: "needs cross-file context" },
+        { id: "eeee", verdict: "uncertain", reason: "needs cross-file context" },
+      ],
+    );
+
+    expect(applied.removed.map((entry) => entry.id)).toEqual(["aaaa"]);
+    expect(applied.findings.map((entry) => entry.id)).toEqual(["bbbb", "cccc", "dddd", "eeee", "ffff"]);
+    expect(applied.findings.map((entry) => entry.confidence)).toEqual([
+      "high",
+      "medium",
+      "low",
+      "low",
+      "high",
+    ]);
+  });
+
+  test("malformed JSON is a model failure, not a silent skip", () => {
+    expect(() => parseVerdicts("not json", [finding()], 2)).toThrow(ModelError);
+    expect(() => parseVerdicts("not json", [finding()], 2)).toThrow(/valid JSON/);
+    expect(() => parseVerdicts(JSON.stringify({ verdicts: "nope" }), [finding()], 2)).toThrow(
+      /verdicts array/,
+    );
+  });
+
+  test("unknown or duplicate ids before a candidate do not stop later verdicts", () => {
+    const first = finding({ id: "aaaa" });
+    const second = finding({ id: "bbbb", severity: "major", path: "src/x.ts", line: 9 });
+    const verdicts = parseVerdicts(
+      JSON.stringify({
+        verdicts: [
+          { id: "deadbeef", verdict: "confirmed", reason: "invented" },
+          { id: "aaaa", verdict: "confirmed", reason: "first answer wins" },
+          { id: "aaaa", verdict: "rejected", reason: "duplicate" },
+          { id: "bbbb", verdict: "rejected", reason: "second candidate answer" },
+        ],
+      }),
+      [first, second],
+      1,
+    );
+
+    expect(verdicts).toEqual([
+      { id: "aaaa", verdict: "confirmed", reason: "first answer wins" },
+      { id: "bbbb", verdict: "rejected", reason: "second candidate answer" },
+    ]);
+  });
+
+  test("a verdict outside the enum is skipped, not trusted", () => {
+    const verdicts = parseVerdicts(
+      JSON.stringify({ verdicts: [{ id: finding().id, verdict: "maybe", reason: "?" }] }),
+      [finding()],
+      1,
+    );
+    expect(verdicts).toEqual([
+      {
+        id: finding().id,
+        verdict: "uncertain",
+        reason: "the verifier returned no verdict for this candidate",
+      },
+    ]);
+  });
+});
+
+describe("verifier request", () => {
+  test("the pass sends the candidates, their anchored hunks and the tool evidence", async () => {
+    const candidate = finding();
+    const fake = clientReturning(
+      response(
+        JSON.stringify({
+          verdicts: [{ id: candidate.id, verdict: "rejected", reason: "order is intentional" }],
+        }),
+      ),
+    );
+
+    const outcome = await verifyCandidates({
+      candidates: [candidate],
+      files: [file],
+      toolFindings: [
+        finding({
+          id: "tool1",
+          rule: "semgrep/x",
+          severity: "major",
+          path: "src/install.ts",
+          line: 44,
+          title: "tool evidence title",
+        }),
+      ],
+      modelClient: fake.client,
+    });
+
+    expect(fake.calls).toBe(1);
+    expect(outcome.requests).toBe(1);
+    expect(outcome.verdicts[0]?.verdict).toBe("rejected");
+    expect(fake.requests[0]).toContain("verifier");
+    // The prompt carries the candidate, its anchored hunk and the tool evidence.
+    expect(fake.users[0]).toContain(`id=${candidate.id}`);
+    expect(fake.users[0]).toContain("<hunk");
+    expect(fake.users[0]).toContain("line 42");
+    expect(fake.users[0]).toContain("tool evidence title");
+  });
+
+  test("only the candidate anchor is marked, even inside a wide changed range", async () => {
+    const candidate = finding({ line: 42, startLine: 42 });
+    const fake = clientReturning(
+      response(
+        JSON.stringify({
+          verdicts: [{ id: candidate.id, verdict: "confirmed", reason: "supported" }],
+        }),
+      ),
+    );
+
+    await verifyCandidates({
+      candidates: [candidate],
+      // A wide range: a naive renderer would mark every line 30–50 as changed.
+      files: [{ ...file, ranges: [{ start: 30, end: 50 }] }],
+      toolFindings: [],
+      modelClient: fake.client,
+    });
+
+    const prompt = fake.users[0] ?? "";
+    expect(prompt).toContain('anchored="42-42"');
+    expect(prompt).toContain("\n42 > ");
+    // Context lines, including ones inside the wide range, are not marked.
+    expect(prompt).toContain("\n41   ");
+    expect(prompt).toContain("\n43   ");
+    expect(prompt).not.toContain(" + ");
+  });
+
+  test("a multi-line anchor marks every anchored line and nothing else", async () => {
+    const candidate = finding({ line: 43, startLine: 42 });
+    const fake = clientReturning(
+      response(
+        JSON.stringify({
+          verdicts: [{ id: candidate.id, verdict: "confirmed", reason: "supported" }],
+        }),
+      ),
+    );
+
+    await verifyCandidates({
+      candidates: [candidate],
+      files: [file],
+      toolFindings: [],
+      modelClient: fake.client,
+    });
+
+    const prompt = fake.users[0] ?? "";
+    expect(prompt).toContain('anchored="42-43"');
+    expect(prompt).toContain("\n42 > ");
+    expect(prompt).toContain("\n43 > ");
+    expect(prompt).toContain("\n41   ");
+  });
+
+  test("a thrown model error (for example a request-guard refusal) propagates", async () => {
+    const fake = clientReturning(new ModelError("request budget: 40 requests this hour", 1, 429));
+    await expect(
+      verifyCandidates({
+        candidates: [finding()],
+        files: [file],
+        toolFindings: [],
+        modelClient: fake.client,
+      }),
+    ).rejects.toThrow(/request budget/);
+  });
+});

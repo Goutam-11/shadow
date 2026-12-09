@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { decideConclusion } from "../src/action.ts";
 import { run } from "../src/cli.ts";
-import { ModelError, createOpenCodeClient } from "../src/model.ts";
-import type { ReviewReport } from "../src/report.ts";
+import { loadConfig } from "../src/config.ts";
+import { readDiff } from "../src/git.ts";
+import { ModelError, createOpenCodeClient, type ModelClient } from "../src/model.ts";
+import { parseModelReview, reviewLocal } from "../src/review.ts";
+import { findingId, type ReviewReport } from "../src/report.ts";
 import { createSeededBugRepo } from "./fixtures/seeded-bug/setup.ts";
 
 function findRuff(): string | undefined {
@@ -58,6 +62,7 @@ describe("shadow review — phase 2", () => {
         provider: "opencode-go",
         inputTokens: 48213,
         outputTokens: 3120,
+        requests: 1,
       });
       expect(report.diff.filesReviewed).toBe(3);
       expect(report.diff.filesSkipped).toEqual([{ path: "bun.lockb", reason: "lockfile" }]);
@@ -131,6 +136,362 @@ describe("shadow review — phase 2", () => {
       expect(result.out).toContain("src/install.ts:42");
       expect(result.out).toMatch(/```mermaid/g);
       expect(result.out.match(/```mermaid/g)?.length).toBe(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+});
+
+/** The verifier pass (P2, #22) comes after the recorded review response. */
+interface VerifierFixture {
+  root: string;
+  home: string;
+  config: ReturnType<typeof loadConfig>["config"];
+  content: string;
+  blockerId: string;
+  cleanup: () => void;
+}
+
+function verifierFixture(): VerifierFixture {
+  const fixture = createSeededBugRepo();
+  const home = join(fixture.root, "home");
+  mkdirSync(home, { recursive: true });
+  const config = loadConfig({ cwd: fixture.root, home }).config;
+  config.review.verify = "candidates";
+
+  const body = recorded as { choices: Array<{ message: { content: string } }> };
+  const content = body.choices[0]?.message.content ?? "";
+  const diff = readDiff({ cwd: fixture.root, ignore: config.review.ignore });
+  const blocker = parseModelReview(content, diff.files, 20).findings.find(
+    (finding) => finding.rule === "logic/ordering",
+  );
+  if (blocker === undefined) throw new Error("recorded fixture no longer has the ordering blocker");
+
+  return { root: fixture.root, home, config, content, blockerId: blocker.id, cleanup: fixture.cleanup };
+}
+
+interface StagedClient {
+  client: ModelClient;
+  calls: () => number;
+}
+
+function stagedClient(main: string, verifier: string | Error): StagedClient {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    client: {
+      async complete() {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            content: main,
+            usage: { inputTokens: 48213, outputTokens: 3120 },
+            model: "deepseek-v4.1-flash",
+            attempts: 1,
+          };
+        }
+        if (verifier instanceof Error) throw verifier;
+        return {
+          content: verifier,
+          usage: { inputTokens: 400, outputTokens: 80 },
+          model: "deepseek-v4.1-flash",
+          attempts: 1,
+        };
+      },
+    },
+  };
+}
+
+function verdictContent(id: string, verdict: string, reason: string): string {
+  return JSON.stringify({ verdicts: [{ id, verdict, reason }] });
+}
+
+describe("shadow review — verifier pass (P2 #22)", () => {
+  test("a rejected blocker is dropped and the check passes", async () => {
+    const fixture = verifierFixture();
+    try {
+      const staged = stagedClient(
+        fixture.content,
+        verdictContent(fixture.blockerId, "rejected", "bake() tolerates a missing manifest"),
+      );
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      expect(staged.calls()).toBe(2);
+      expect(review.report.findings.some((finding) => finding.rule === "logic/ordering")).toBe(false);
+      expect(review.report.summary.counts.blocker).toBe(0);
+      expect(review.report.verification).toEqual({
+        candidates: 1,
+        confirmed: 0,
+        rejected: 1,
+        uncertain: 0,
+        requests: 1,
+        verdicts: [
+          {
+            id: fixture.blockerId,
+            verdict: "rejected",
+            reason: "bake() tolerates a missing manifest",
+          },
+        ],
+        dropped: [
+          {
+            id: fixture.blockerId,
+            path: "src/install.ts",
+            line: 42,
+            severity: "blocker",
+            title: "Manifest is written after bake() reads it",
+            verdict: "rejected",
+            reason: "bake() tolerates a missing manifest",
+          },
+        ],
+      });
+      // D5: both calls are counted, tokens and requests.
+      expect(review.report.model?.requests).toBe(2);
+      expect(review.report.model?.inputTokens).toBe(48213 + 400);
+      expect(review.report.model?.outputTokens).toBe(3120 + 80);
+
+      // Driven through the real conclusion helper, not just the report shape.
+      const decision = decideConclusion({
+        report: review.report,
+        diagnostics: review.diagnostics,
+        inlineAttempted: 0,
+        inlineFailures: 0,
+      });
+      expect(decision.conclusion).toBe("success");
+      expect(decision.title).not.toContain("blocker");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("a rejected blocker produces a visible walkthrough note", async () => {
+    const fixture = verifierFixture();
+    try {
+      const staged = stagedClient(
+        fixture.content,
+        verdictContent(fixture.blockerId, "rejected", "bake() tolerates a missing manifest"),
+      );
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      expect(review.report.walkthrough.risks).toContain(
+        'verifier rejected blocker src/install.ts:42 "Manifest is written after bake() reads it": bake() tolerates a missing manifest',
+      );
+      // max 6 candidate notes, so one rejected candidate is one note.
+      expect(
+        review.report.walkthrough.risks.filter((risk) => risk.startsWith("verifier rejected ")),
+      ).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("a confirmed blocker survives and still fails the check", async () => {
+    const fixture = verifierFixture();
+    try {
+      const staged = stagedClient(
+        fixture.content,
+        verdictContent(fixture.blockerId, "confirmed", "the write runs after bake() reads the manifest"),
+      );
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      const blocker = review.report.findings.find((finding) => finding.rule === "logic/ordering");
+      expect(blocker).toBeDefined();
+      expect(blocker?.confidence).toBe("high");
+      expect(review.report.summary.counts.blocker).toBe(1);
+      expect(review.report.verification?.confirmed).toBe(1);
+
+      const decision = decideConclusion({
+        report: review.report,
+        diagnostics: review.diagnostics,
+        inlineAttempted: 0,
+        inlineFailures: 0,
+      });
+      expect(decision.conclusion).toBe("failure");
+      expect(decision.title).toContain("1 blocker");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("an unknown id and a new path from the verifier are ignored", async () => {
+    const fixture = verifierFixture();
+    try {
+      // The verifier invented a new finding on a path that is not in the diff
+      // and never answered for the real candidate.
+      const staged = stagedClient(
+        fixture.content,
+        JSON.stringify({
+          verdicts: [
+            { id: "deadbeef", verdict: "confirmed", reason: "invented", path: "src/evil.ts", line: 1 },
+          ],
+        }),
+      );
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      // Tool findings may also be present (CI installs the pinned linters), so
+      // assert on the candidate itself rather than the total.
+      const kept = review.report.findings.filter((finding) => finding.rule === "logic/ordering");
+      expect(kept).toHaveLength(1);
+      expect(kept[0]?.path).toBe("src/install.ts");
+      expect(review.report.findings.some((finding) => finding.path === "src/evil.ts")).toBe(false);
+      // No verdict for a candidate means uncertain: kept, with confidence lowered.
+      expect(kept[0]?.confidence).toBe("medium");
+      expect(review.report.verification?.uncertain).toBe(1);
+      expect(review.report.verification?.confirmed).toBe(0);
+      expect(review.report.verification?.verdicts[0]?.verdict).toBe("uncertain");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("dropped[] lists only rejected candidates when verdicts are mixed", async () => {
+    const fixture = verifierFixture();
+    try {
+      const raw = [
+        {
+          rule: "logic/a",
+          severity: "blocker",
+          line: 40,
+          confidence: "high",
+          title: "rejected candidate",
+        },
+        {
+          rule: "logic/b",
+          severity: "major",
+          line: 41,
+          confidence: "high",
+          title: "confirmed candidate",
+        },
+        {
+          rule: "logic/c",
+          severity: "major",
+          line: 42,
+          confidence: "high",
+          title: "uncertain candidate",
+        },
+      ];
+      const content = JSON.stringify({
+        summary: { oneLine: "three candidates" },
+        walkthrough: { files: [], diagram: "flowchart LR\n  A-->B", assessment: [] },
+        findings: raw.map((entry) => ({
+          rule: entry.rule,
+          severity: entry.severity,
+          category: "bug",
+          path: "src/install.ts",
+          line: entry.line,
+          side: "RIGHT",
+          title: entry.title,
+          body: `body for ${entry.title}`,
+          evidence: "model",
+          confidence: entry.confidence,
+        })),
+      });
+      const ids = raw.map((entry) => findingId("src/install.ts", entry.rule, entry.title));
+      const verifier = JSON.stringify({
+        verdicts: [
+          { id: ids[0], verdict: "rejected", reason: "not a real problem" },
+          { id: ids[1], verdict: "confirmed", reason: "real" },
+          { id: ids[2], verdict: "uncertain", reason: "not enough context" },
+        ],
+      });
+      const staged = stagedClient(content, verifier);
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      expect(review.report.verification).toMatchObject({
+        candidates: 3,
+        confirmed: 1,
+        rejected: 1,
+        uncertain: 1,
+        dropped: [
+          {
+            id: ids[0],
+            path: "src/install.ts",
+            line: 40,
+            severity: "blocker",
+            title: "rejected candidate",
+            verdict: "rejected",
+            reason: "not a real problem",
+          },
+        ],
+      });
+      expect(review.report.findings.some((finding) => finding.rule === "logic/a")).toBe(false);
+      expect(review.report.findings.some((finding) => finding.rule === "logic/b")).toBe(true);
+      expect(review.report.findings.find((finding) => finding.rule === "logic/c")?.confidence).toBe(
+        "medium",
+      );
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("a blocked verifier call fails the review instead of silently skipping verification", async () => {
+    const fixture = verifierFixture();
+    try {
+      const staged = stagedClient(
+        fixture.content,
+        new ModelError("request budget: 40 requests this hour (budget.maxRequestsPerHour)", 1, 429),
+      );
+      await expect(
+        reviewLocal({
+          cwd: fixture.root,
+          config: fixture.config,
+          modelClient: staged.client,
+          format: "json",
+          toolPaths: {},
+        }),
+      ).rejects.toThrow(/request budget/);
+      expect(staged.calls()).toBe(2);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("verify off (the default) makes exactly one model call", async () => {
+    const fixture = verifierFixture();
+    try {
+      fixture.config.review.verify = "off";
+      const staged = stagedClient(fixture.content, verdictContent(fixture.blockerId, "rejected", "unused"));
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: staged.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      expect(staged.calls()).toBe(1);
+      expect(review.report.verification).toBeUndefined();
+      expect(review.report.model?.requests).toBe(1);
+      expect(review.report.findings.some((finding) => finding.rule === "logic/ordering")).toBe(true);
     } finally {
       fixture.cleanup();
     }

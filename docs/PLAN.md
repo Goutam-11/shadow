@@ -82,6 +82,7 @@ shadow/
 │   ├── report/                     report types, formulas, md/json/walkthrough [only serialiser]
 │   ├── review/                     pipeline, model-output parser, report builder, mermaid
 │   ├── tools/                      tsc/eslint/biome/ruff/mypy/semgrep/gitleaks/osv runners
+│   ├── verify/                     P2 verifier pass over candidate findings
 │   ├── skills/                     three SKILL.md sources, copied by `shadow skills install`
 │   ├── action.ts, cli.ts, ...      thin facades to the folders (public entry points)
 │   ├── skills.ts                   embedded sources + `skills install`
@@ -165,7 +166,13 @@ interface ReviewReport {
     headSha: string; baseRef: string; mergeBase: string;
   };
   generatedAt: string;        // ISO 8601 UTC
-  model: { id: string; provider: 'opencode-go'; inputTokens: number; outputTokens: number } | null;
+  model: {
+    id: string;
+    provider: 'opencode-go';
+    inputTokens: number;
+    outputTokens: number;
+    requests?: number;        // model HTTP requests, retries and the verifier included (D5)
+  } | null;
   diff: {
     filesReviewed: number;
     filesSkipped: Array<{ path: string; reason: 'lockfile' | 'generated' | 'vendor' | 'binary' | 'ignored' }>;
@@ -188,6 +195,21 @@ interface ReviewReport {
   // only — it never changes the verdict or the gate.
   context?: { files: number; lines: number; estimatedTokens: number; latencyMs: number };
   findings: Finding[];
+  // P2: present only when `review.verify: candidates` actually ran the pass.
+  // Audit only; verdicts can drop a finding or lower its confidence, never add one.
+  verification?: {
+    candidates: number;
+    confirmed: number;
+    rejected: number;
+    uncertain: number;
+    requests: number;         // model requests the pass spent (retries included)
+    verdicts: Array<{ id: string; verdict: 'confirmed' | 'rejected' | 'uncertain'; reason: string }>;
+    // Rejected findings are removed from findings[]; these fields keep them auditable.
+    dropped: Array<{
+      id: string; path: string; line: number; severity: Severity; title: string;
+      verdict: 'rejected'; reason: string;
+    }>;
+  };
   error?: { stage: 'model' | 'tools' | 'github'; message: string; tried: number };
 }
 ```
@@ -204,7 +226,10 @@ A real report object (trimmed to two findings; this is the shape the tests asser
     "baseRef": "main", "mergeBase": "41ab8c2d9e0f3a5b7c1d2e4f6a8b0c2d4e6f8a0b"
   },
   "generatedAt": "2026-12-04T14:31:07Z",
-  "model": { "id": "deepseek-v4.1-flash", "provider": "opencode-go", "inputTokens": 48213, "outputTokens": 3120 },
+  "model": {
+    "id": "deepseek-v4.1-flash", "provider": "opencode-go",
+    "inputTokens": 48213, "outputTokens": 3120, "requests": 1
+  },
   "diff": {
     "filesReviewed": 6,
     "filesSkipped": [
@@ -277,6 +302,7 @@ model: deepseek-v4.1-flash
 review:
   skipDrafts: true
   context: off      # off | auto: bounded read-only repo context in the prompt (P1)
+  verify: off       # off | candidates: P2 refutation pass; candidates doubles model requests (D5)
   instructions: |
     Fedora GNOME plugin, TypeScript + Bun. Never suggest new runtime dependencies.
   ignore: ["**/*.lock", "dist/**", "docs/**"]
@@ -416,6 +442,17 @@ requestsThisHour ≥ budget.maxRequestsPerHour  → stop before the model call,
                                                 exit 4, comment "shadow paused: ..."
 default cap = floor(0.8 × published allowance) → 78/h for a 98-requests/5h model
 ```
+
+The verifier pass (P2) is a second `modelClient.complete` call for the same review.
+Candidates are the model's own `blocker`/`major` findings (at most 6, blockers
+first); deterministic tool findings are evidence, never candidates, and minors/nits
+skip the pass entirely. It goes through the same client and is counted in
+`model.requests` and the token totals, so at the default
+`budget.maxRequestsPerHour: 40` a verified review costs two requests and the
+ceiling halves to 20 reviews/hour. The guard has not been
+implemented yet (§9 phase 5); when it lands, its "stop before the model call"
+error must propagate out of the verifier too. A verifier that cannot run fails
+the review visibly — it is never skipped silently.
 
 **Noise cap**: inline only `blocker` findings and `major` findings that carry a committable suggestion, at most `budget.maxInlineComments` (**default 5**, hard cap 20; values above it are clamped). Minors, nits, prose-only majors and candidates past the cap go into one collapsed findings section in the walkthrough; every finding still appears as a check annotation. Tests pin a repo raising the cap above 20 to exactly 20.
 

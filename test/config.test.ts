@@ -49,6 +49,7 @@ describe("loadConfig", () => {
     expect(loaded.config.version).toBe(1);
     expect(loaded.config.model).toBe("deepseek-v4.1-flash");
     expect(loaded.config.review.skipDrafts).toBe(true);
+    expect(loaded.config.review.verify).toBe("off");
     expect(loaded.config.tools.semgrep).toBe("on");
     expect(loaded.config.tools.tests).toBe("off");
     expect(loaded.config.budget.maxInlineComments).toBe(5);
@@ -230,6 +231,25 @@ describe("loadConfig", () => {
     repoFile(env, "model: 7\n");
 
     expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(/model must be a string/);
+  });
+
+  test("review.verify accepts off and candidates", () => {
+    const env = scratch();
+    repoFile(env, "review:\n  verify: candidates\n");
+
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+
+    expect(loaded.config.review.verify).toBe("candidates");
+    expect(sourceOf(loaded, ["review", "verify"])).toBe("repo");
+  });
+
+  test("review.verify rejects anything else", () => {
+    const env = scratch();
+    repoFile(env, "review:\n  verify: on\n");
+
+    expect(() => loadConfig({ cwd: env.cwd, home: env.home })).toThrow(
+      /review\.verify must be off or candidates/,
+    );
   });
 
   test("review.ignore must be an array of strings", () => {

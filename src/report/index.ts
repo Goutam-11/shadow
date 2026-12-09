@@ -17,6 +17,9 @@ export type {
   Severity,
   SkipReason,
   Verdict,
+  VerificationRecord,
+  VerificationSummary,
+  VerifyVerdict,
   WalkthroughDelta,
   WalkthroughExtras,
 } from "./types.ts";

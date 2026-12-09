@@ -92,6 +92,7 @@ describe("shadow cli", () => {
       expect(result.out).toContain('"model": "repo-model"');
       expect(result.out).toContain('model = "repo-model" (repo)');
       expect(result.out).toContain("budget.maxInlineComments = 5 (repo)");
+      expect(result.out).toContain('review.verify = "off" (default)');
       expect(result.out).toContain("version = 1 (default)");
     });
   });
