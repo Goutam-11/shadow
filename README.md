@@ -16,6 +16,36 @@ Two surfaces, one engine:
 
 Deterministic linters (eslint/biome, tsc, ruff, mypy, semgrep, gitleaks) and an optional OSV dependency-CVE scan run first and hand their findings to the model as evidence rather than letting it guess.
 
+## Use in another repo
+
+The GitHub surface is a reusable workflow; nothing is installed. Add
+`.github/workflows/shadow.yml` to the target repo:
+
+```yaml
+name: shadow
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+jobs:
+  shadow:
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: write
+      statuses: write
+    uses: Goutam-11/shadow/.github/workflows/review.yml@main
+    secrets: inherit
+```
+
+and set `OPENCODE_API_KEY` in that repo. The `permissions` block must sit on the
+calling job: GitHub passes the caller's token permissions to the called workflow
+as a ceiling. `@main` is the working ref; `@v1` is the intended stable pin and
+does not exist yet. Full steps, `.review.yml`, and troubleshooting:
+[`docs/SETUP.md`](docs/SETUP.md).
+
 Model access is the [OpenCode Go](https://opencode.ai/docs/go/) API (`https://opencode.ai/inference/go`, bearer `OPENCODE_API_KEY`) — no second vendor key.
 
 Not a product: one user, repos he owns. No dashboard, no multi-tenant GitHub App, no auto-approve, no triage queue.
@@ -24,6 +54,7 @@ Not a product: one user, repos he owns. No dashboard, no multi-tenant GitHub App
 
 - `docs/PLAN.md` — decision table (D1–D29), architecture, schema, flows, formulas, UI states, risks, phases, open micro-decisions.
 - `docs/GITHUB_APP.md` — one-time setup for posting as `shadow-sama-bot[bot]`, plus the `github-actions[bot]` fallback.
+- `docs/SETUP.md` — how another repository calls the reusable workflow, the `permissions` ceiling, `.review.yml`, and local CLI use.
 - `docs/REVIEW-COMPARISON.md` — capability comparison with CodeRabbit, PR-Agent and adjacent tools, plus a prioritised gap roadmap.
 - `biome.json` — Biome linter preset (formatter off) so the review actually runs Biome on changed TS/JS files.
 - `.semgrep.yml` — offline local Semgrep rules (eval, `new Function`, `shell: true`, dynamic exec); network rules stay off.
