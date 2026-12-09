@@ -31,7 +31,7 @@ export interface ContextExcerpt {
   reason: ContextReason;
   /** Why this file was collected, rendered next to the header. */
   detail: string;
-  /** 1-based inclusive line range of `content` in the file at HEAD. */
+  /** 1-based inclusive line range of `content` in the working-tree file. */
   start: number;
   end: number;
   content: string;

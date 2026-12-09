@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { buildContext } from "../../src/context.ts";
 import { loadConfig } from "../../src/config.ts";
 import { grepRepo, listRepoFiles, readDiff, readRepoFile } from "../../src/git.ts";
@@ -293,14 +293,14 @@ describe("git helpers used by context", () => {
 
   test("readRepoFile refuses traversal outside cwd and escapes through symlinks", () => {
     const env = repo({ "src/a.ts": "export const a = 1;\n" });
-    writeFileSync(join(env.root, "../shadow-context-secret.ts"), "secret\n");
-    const outside = join(env.root, "..", "shadow-context-secret.ts");
+    const outside = join(env.root, "..", `${basename(env.root)}-secret.ts`);
+    writeFileSync(outside, "secret\n");
     expect(readRepoFile(env.root, "../shadow-context-secret.ts")).toBeUndefined();
     expect(readRepoFile(env.root, outside)).toBeUndefined();
 
     symlinkSync(outside, join(env.root, "src", "link.ts"));
     expect(readRepoFile(env.root, "src/link.ts")).toBeUndefined();
-    rmSync(join(env.root, "..", "shadow-context-secret.ts"), { force: true });
+    rmSync(outside, { force: true });
   });
 
   test("readRepoFile rejects binary and oversized files", () => {
