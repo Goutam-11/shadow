@@ -26,3 +26,12 @@ tools:
 budget:
   maxRequestsPerHour: 40
   maxInlineComments: 5   # inline noise budget; hard cap 20
+
+# Explicit dismissals (P5). A finding matching path (and rule, when given) is
+# suppressed while the file at that path is unchanged since sha; a later change
+# re-opens it. Without sha the entry is permanent until removed. No hidden state.
+# feedback:
+#   - path: "src/report/format.ts"
+#     rule: "style/line-length"   # optional; omit to dismiss every rule on the path
+#     reason: "Formatting is delegated to Biome; do not raise it here."
+#     sha: 9f2c1a4                # optional; 7-40 hex characters

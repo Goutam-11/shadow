@@ -1,7 +1,7 @@
 import { buildContext } from "../context.ts";
 import { readDiff } from "../git.ts";
 import { SYSTEM_PROMPT, buildUserPrompt } from "../prompt.ts";
-import { serialiseReport, sortFindings, type VerificationSummary } from "../report.ts";
+import { serialiseReport, sortFindings, type Finding, type VerificationSummary } from "../report.ts";
 import { runTools } from "../tools.ts";
 import {
   MAX_VERIFY_CANDIDATES,
@@ -10,6 +10,7 @@ import {
   verifyCandidates,
 } from "../verify.ts";
 import { buildReport, dedupe, testsRanFor, walkthroughFilesFor } from "./build.ts";
+import { dismissedBy, resolveDismissals } from "./feedback.ts";
 import { diagramFor } from "./mermaid.ts";
 import { filterFindings, parseModelReview } from "./parse.ts";
 import type { ToolOutcome } from "../tools.ts";
@@ -60,6 +61,8 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);
   const attempted = attemptedTools(tools.outcomes);
   const testsRan = testsRanFor(tools.outcomes);
+  // `.review.yml` feedback is read-only state: config plus git, never a marker.
+  const dismissals = resolveDismissals(options.config.feedback, options.cwd);
 
   if (diff.files.length === 0) {
     const report = buildReport({
@@ -123,6 +126,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     ...(tools.tests === undefined ? {} : { tests: tools.tests }),
     instructions: options.config.review.instructions,
     maxFindings: findingCap,
+    dismissals: dismissals.active,
     ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
     ...(options.prIntent === undefined ? {} : { prIntent: options.prIntent }),
     ...(options.priorWalkthrough === undefined
@@ -178,8 +182,6 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     }
   }
 
-  const findings = dedupe(sortFindings([...toolFindings, ...modelFindings]));
-
   const risks = [...parsed.walkthrough.risks, ...tools.notes];
   if (verification !== undefined) {
     risks.push(
@@ -196,6 +198,33 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
           `"${dropped.title.replace(/\s+/g, " ")}": ${dropped.reason.replace(/\s+/g, " ")}`,
       );
     }
+  }
+
+  const allFindings = dedupe(sortFindings([...toolFindings, ...modelFindings]));
+
+  // Deterministic enforcement: the model alone is not trusted to respect the
+  // dismissal list, so matching findings are dropped after validation.
+  const findings: Finding[] = [];
+  let suppressedFindings = 0;
+  for (const finding of allFindings) {
+    if (dismissedBy(finding, dismissals.active) === undefined) findings.push(finding);
+    else suppressedFindings += 1;
+  }
+
+  if (suppressedFindings > 0) {
+    risks.push(`${suppressedFindings} finding(s) suppressed by .review.yml feedback`);
+  }
+  if (dismissals.reopened.length > 0) {
+    const count = dismissals.reopened.length;
+    risks.push(
+      `${count} feedback ${count === 1 ? "entry" : "entries"} re-opened by a code change since the recorded sha`,
+    );
+  }
+  if (dismissals.unresolved.length > 0) {
+    const count = dismissals.unresolved.length;
+    risks.push(
+      `${count} feedback ${count === 1 ? "entry" : "entries"} ignored: the recorded sha is not in this clone`,
+    );
   }
   if (parsed.walkthroughMissing) {
     risks.push("the model omitted the walkthrough; files and diagram were generated from the diff");

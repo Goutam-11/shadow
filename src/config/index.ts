@@ -22,9 +22,29 @@ export type RuleSetting = "on" | "off";
  */
 export type VerifySetting = "off" | "candidates";
 
+/**
+ * One explicit dismissal in `.review.yml` (P5, #25; D21 policy list).
+ * A finding matching `path` (and `rule` when given) is suppressed while the
+ * file's content at `path` is unchanged since `sha`. Without `sha` the entry is
+ * permanent until removed. There is no hidden state: the config plus git is the
+ * whole store, so D11 stays stateless.
+ */
+export interface FeedbackEntry {
+  /** Exact rule id; when omitted the entry covers every rule on the path. */
+  rule?: string;
+  /** Repo-relative path, POSIX separators. Matched exactly. */
+  path: string;
+  /** Shown to the model; must say why the finding is dismissed. */
+  reason: string;
+  /** Commit the path was accepted at; absent means permanent. */
+  sha?: string;
+}
+
 export interface ShadowConfig {
   version: 1;
   model: string;
+  /** Explicit dismissals; see `FeedbackEntry`. */
+  feedback: FeedbackEntry[];
   review: {
     skipDrafts: boolean;
     instructions: string;
@@ -84,7 +104,8 @@ export class ConfigError extends Error {
 type PlainObject = Record<string, unknown>;
 type Leaf = { path: string[]; value: unknown };
 
-const TOP_LEVEL_KEYS = ["version", "model", "review", "tools", "budget"] as const;
+const TOP_LEVEL_KEYS = ["version", "model", "feedback", "review", "tools", "budget"] as const;
+const FEEDBACK_KEYS = ["rule", "path", "reason", "sha"] as const;
 const REVIEW_KEYS = [
   "skipDrafts",
   "instructions",
@@ -100,10 +121,13 @@ const BUDGET_KEYS = ["maxRequestsPerHour", "maxInlineComments", "contextTokens"]
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /** The prompt input cap in `src/prompt/index.ts`; a context budget above it is dead weight. */
 const MAX_CONTEXT_TOKENS = 150_000;
+/** A recorded sha is compared with the working tree: 7 to 40 hex characters. */
+const SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
 
 const DEFAULT_CONFIG: ShadowConfig = {
   version: 1,
   model: "deepseek-v4.1-flash",
+  feedback: [],
   review: {
     skipDrafts: true,
     instructions: "",
@@ -192,9 +216,11 @@ export function sourceOf(
 /** Human/CLI rendering for `shadow config check`. */
 export function formatConfigCheck(loaded: LoadedConfig): string {
   const { repo, user } = loaded.files;
+  const feedback = loaded.config.feedback;
   const header = [
     `repo config: ${repo.path} (${repo.found ? "found" : "missing"})`,
     `user config: ${user.path} (${user.found ? "found" : "missing"})`,
+    `feedback entries: ${feedback.length}`,
   ].join("\n");
 
   const resolved = JSON.stringify(loaded.config, null, 2);
@@ -263,6 +289,7 @@ function validateConfig(raw: unknown, file: string): PlainObject {
   }
 
   if ("review" in raw) out.review = validateReview(raw.review, file);
+  if ("feedback" in raw) out.feedback = validateFeedback(raw.feedback, file);
   if ("tools" in raw) out.tools = validateTools(raw.tools, file);
   if ("budget" in raw) out.budget = validateBudget(raw.budget, file);
 
@@ -320,6 +347,53 @@ function validateReview(raw: unknown, file: string): PlainObject {
   }
 
   return out;
+}
+
+function validateFeedback(raw: unknown, file: string): FeedbackEntry[] {
+  if (!Array.isArray(raw)) {
+    throw new ConfigError(`feedback must be a list of entries in ${file}`);
+  }
+
+  const entries: FeedbackEntry[] = [];
+  raw.forEach((value, index) => {
+    const prefix = `feedback[${index}]`;
+    if (!isPlainObject(value)) {
+      throw new ConfigError(`${prefix} must be a mapping in ${file}`);
+    }
+    assertKnownKeys(value, FEEDBACK_KEYS, prefix, file);
+
+    const path = value.path;
+    if (typeof path !== "string" || path.trim() === "") {
+      throw new ConfigError(`${prefix}.path must be a non-empty string in ${file}`);
+    }
+
+    const reason = value.reason;
+    if (typeof reason !== "string" || reason.trim() === "") {
+      throw new ConfigError(`${prefix}.reason must be a non-empty string in ${file}`);
+    }
+
+    const entry: FeedbackEntry = { path: path.trim(), reason: reason.trim() };
+
+    if ("rule" in value) {
+      const rule = value.rule;
+      if (typeof rule !== "string" || rule.trim() === "") {
+        throw new ConfigError(`${prefix}.rule must be a non-empty string in ${file}`);
+      }
+      entry.rule = rule.trim();
+    }
+
+    if ("sha" in value) {
+      const sha = value.sha;
+      if (typeof sha !== "string" || !SHA_PATTERN.test(sha.trim())) {
+        throw new ConfigError(`${prefix}.sha must be 7 to 40 hexadecimal characters in ${file}`);
+      }
+      entry.sha = sha.trim().toLowerCase();
+    }
+
+    entries.push(entry);
+  });
+
+  return entries;
 }
 
 function validateRules(raw: unknown, file: string): PlainObject {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { GitError, readDiff } from "../src/git.ts";
+import { GitError, contentUnchangedSince, readDiff } from "../src/git.ts";
 
 const roots: string[] = [];
 
@@ -133,5 +133,41 @@ describe("readDiff", () => {
     commitAll(root);
 
     expect(() => readDiff({ cwd: root, baseRef: "origin/missing" })).toThrow(GitError);
+  });
+});
+
+describe("contentUnchangedSince", () => {
+  test("is true while the working-tree content matches the recorded commit", () => {
+    const root = makeRepo();
+    write(root, "src/app.ts", "export const value = 1;\n");
+    commitAll(root);
+    const sha = git(root, ["rev-parse", "HEAD"]);
+
+    expect(contentUnchangedSince(root, "src/app.ts", sha)).toBe(true);
+    expect(contentUnchangedSince(root, "src/app.ts", sha.slice(0, 7))).toBe(true);
+  });
+
+  test("is false after the path changes, including uncommitted changes", () => {
+    const root = makeRepo();
+    write(root, "src/app.ts", "export const value = 1;\n");
+    commitAll(root);
+    const sha = git(root, ["rev-parse", "HEAD"]);
+
+    write(root, "src/app.ts", "export const value = 2;\n");
+
+    expect(contentUnchangedSince(root, "src/app.ts", sha)).toBe(false);
+  });
+
+  test("is false for an unknown sha or a path that did not exist at sha", () => {
+    const root = makeRepo();
+    write(root, "src/app.ts", "export const value = 1;\n");
+    commitAll(root);
+    const sha = git(root, ["rev-parse", "HEAD"]);
+
+    expect(contentUnchangedSince(root, "src/app.ts", "deadbeef")).toBe(false);
+    expect(contentUnchangedSince(root, "src/new.ts", sha)).toBe(false);
+
+    write(root, "src/new.ts", "export const fresh = true;\n");
+    expect(contentUnchangedSince(root, "src/new.ts", sha)).toBe(false);
   });
 });
