@@ -151,8 +151,10 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   }
   if (context !== undefined) {
     risks.push(
-      `repo context: ${context.excerpts.length} file(s), ${context.lines} line(s), ` +
-        `~${formatThousands(context.estimatedTokens)} tokens, ${context.latencyMs} ms`,
+      context.error === undefined
+        ? `repo context: ${context.excerpts.length} file(s), ${context.lines} line(s), ` +
+            `~${formatThousands(context.estimatedTokens)} tokens, ${context.latencyMs} ms`
+        : `repo context: retrieval failed (${context.error}); the review ran without it`,
     );
   }
 

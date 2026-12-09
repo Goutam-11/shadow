@@ -44,6 +44,8 @@ export interface RepoContext {
   /** Rough token estimate for the rendered excerpts (chars / 4). */
   estimatedTokens: number;
   latencyMs: number;
+  /** Set when retrieval failed; the review continues without context. */
+  error?: string;
 }
 
 export interface BuildContextInput {
@@ -61,6 +63,8 @@ const CALLER_WINDOW = 12;
 const MAX_SYMBOLS_PER_FILE = 20;
 const MAX_IMPORTS_PER_FILE = 12;
 const MAX_GREP_MATCHES = 200;
+/** Aggregate git-grep budget across all changed files, so cost stays bounded. */
+const MAX_GREP_CALLS = 40;
 
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"];
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|py)$/;
@@ -145,7 +149,9 @@ export function buildContext(input: BuildContextInput): RepoContext {
       if (excerpt === undefined) continue;
 
       const cost = estimateTokens(excerpt.content) + 8;
-      if (estimatedTokens + cost > maxTokens) break;
+      // Skip an excerpt that would blow the token budget; a later, smaller
+      // candidate may still fit (the list is priority-ordered, not size-ordered).
+      if (estimatedTokens + cost > maxTokens) continue;
 
       excerpts.push(excerpt);
       lines += excerpt.end - excerpt.start + 1;
@@ -158,8 +164,11 @@ export function buildContext(input: BuildContextInput): RepoContext {
       estimatedTokens,
       latencyMs: Math.round(performance.now() - started),
     };
-  } catch {
-    return empty();
+  } catch (error) {
+    return {
+      ...empty(),
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
@@ -173,6 +182,7 @@ function collectCandidates(input: {
   const imports: Candidate[] = [];
   const callers: Candidate[] = [];
   const tests: Candidate[] = [];
+  let greps = 0;
 
   for (const file of input.files) {
     if (file.status === "deleted" || file.content === "") continue;
@@ -189,6 +199,8 @@ function collectCandidates(input: {
     }
 
     for (const symbol of exportedSymbols(file.content).slice(0, MAX_SYMBOLS_PER_FILE)) {
+      if (greps >= MAX_GREP_CALLS) break;
+      greps += 1;
       const matches = grepRepo(input.cwd, symbol, {
         fixed: true,
         word: true,

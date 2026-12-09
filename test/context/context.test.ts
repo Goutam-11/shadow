@@ -259,6 +259,40 @@ describe("buildContext", () => {
     expect(paths).not.toContain("dist/bundle.js");
   });
 
+  test("skips an oversized excerpt without dropping later small candidates", () => {
+    const big = Array.from({ length: 120 }, (_, index) => `export const line${index} = ${index};`).join("\n");
+    const env = repo(
+      { "src/big.ts": `${big}\n`, "src/small.ts": "export const small = 1;\n" },
+      "review:\n  context: auto\nbudget:\n  contextTokens: 60\n",
+    );
+    overlay(env, {
+      "src/main.ts": 'import { line0 } from "./big";\nimport { small } from "./small";\n\nexport const value = small;\n',
+    });
+
+    const config = configFor(env);
+    const context = buildContext({
+      cwd: env.root,
+      files: workingDiff(env, config).files,
+      config,
+    });
+    const paths = context.excerpts.map((excerpt) => excerpt.path);
+    expect(paths).toContain("src/small.ts");
+    expect(paths).not.toContain("src/big.ts");
+    expect(context.estimatedTokens).toBeLessThanOrEqual(60);
+  });
+
+  test("reports a retrieval failure instead of throwing", () => {
+    const env = repo({ "src/a.ts": "export const a = 1;\n" }, "review:\n  context: auto\n");
+    const config = configFor(env);
+    const context = buildContext({
+      cwd: join(env.root, "missing-directory"),
+      files: [],
+      config,
+    });
+    expect(context.excerpts).toEqual([]);
+    expect(context.error).toBeDefined();
+  });
+
   test("is empty when the changed file has no import, caller or test", () => {
     const env = repo({ "src/lonely.ts": "export const one = 1;\n" }, "review:\n  context: auto\n");
     overlay(env, { "src/lonely.ts": "export const one = 2;\n" });
