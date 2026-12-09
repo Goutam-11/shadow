@@ -74,6 +74,7 @@ shadow/
 │   ├── action/                     event routing, PR commands, publish, checks, failures
 │   ├── cli/                        arg parsing, help, command handlers
 │   ├── config/                     .review.yml schema, defaults, merge, validation
+│   ├── context/                    bounded repo context from the diff (imports, callers, tests)
 │   ├── describe/                   describe/ask pipeline and output parsing
 │   ├── git/                        exec, refs, diff, classify, caps        [only git caller]
 │   ├── github/                     typed REST client                     [only GitHub writer]
