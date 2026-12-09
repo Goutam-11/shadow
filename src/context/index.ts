@@ -68,7 +68,7 @@ const MAX_SYMBOLS_PER_FILE = 20;
 const MAX_IMPORTS_PER_FILE = 12;
 const MAX_GREP_MATCHES = 200;
 /** Aggregate git-grep budget across all changed files, so cost stays bounded. */
-const MAX_GREP_CALLS = 40;
+export const MAX_GREP_CALLS = 40;
 
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"];
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|py)$/;
