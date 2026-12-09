@@ -16,6 +16,11 @@ export type TestSetting = "auto" | "off";
 /** Repo-context retrieval is opt-in until the eval proves it (P1, #21). */
 export type ContextSetting = "off" | "auto";
 export type RuleSetting = "on" | "off";
+/**
+ * P2: a verifier pass refutes candidate findings with one extra model call.
+ * `off` is the default because it doubles the request budget (D5).
+ */
+export type VerifySetting = "off" | "candidates";
 
 export interface ShadowConfig {
   version: 1;
@@ -28,6 +33,8 @@ export interface ShadowConfig {
     paths: Record<string, { instructions: string }>;
     /** `auto` attaches bounded read-only repo context to the prompt. */
     context: ContextSetting;
+    /** P2 (#22): verify candidate findings with one extra model call. */
+    verify: VerifySetting;
   };
   tools: {
     eslint: ToolSetting;
@@ -78,7 +85,15 @@ type PlainObject = Record<string, unknown>;
 type Leaf = { path: string[]; value: unknown };
 
 const TOP_LEVEL_KEYS = ["version", "model", "review", "tools", "budget"] as const;
-const REVIEW_KEYS = ["skipDrafts", "instructions", "ignore", "rules", "paths", "context"] as const;
+const REVIEW_KEYS = [
+  "skipDrafts",
+  "instructions",
+  "ignore",
+  "rules",
+  "paths",
+  "context",
+  "verify",
+] as const;
 const TOOL_KEYS = ["eslint", "biome", "ruff", "mypy", "semgrep", "gitleaks", "tests", "osv"] as const;
 const TOOL_KEYS_WITH_COMMAND = [...TOOL_KEYS, "testCommand"] as const;
 const BUDGET_KEYS = ["maxRequestsPerHour", "maxInlineComments", "contextTokens"] as const;
@@ -97,6 +112,8 @@ const DEFAULT_CONFIG: ShadowConfig = {
     paths: {},
     // Off by default until the eval shows a gain (issue #21, P1).
     context: "off",
+    // D5: off by default; `candidates` adds a second model call per review.
+    verify: "off",
   },
   tools: {
     eslint: "auto",
@@ -290,6 +307,16 @@ function validateReview(raw: unknown, file: string): PlainObject {
       throw new ConfigError(`review.context must be off or auto in ${file}`);
     }
     out.context = raw.context;
+  }
+
+  if ("verify" in raw) {
+    if (raw.verify === "off" || raw.verify === false) {
+      out.verify = "off";
+    } else if (raw.verify === "candidates") {
+      out.verify = "candidates";
+    } else {
+      throw new ConfigError(`review.verify must be off or candidates in ${file}`);
+    }
   }
 
   return out;

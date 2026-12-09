@@ -23,7 +23,10 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
       `${report.diff.filesSkipped.length} skipped` +
       (report.model === null
         ? " · deterministic tools only"
-        : ` · \`${report.model.id}\` · ${formatTokens(report.model.inputTokens)} in / ${formatTokens(report.model.outputTokens)} out`),
+        : ` · \`${report.model.id}\` · ${formatTokens(report.model.inputTokens)} in / ${formatTokens(report.model.outputTokens)} out` +
+          (report.model.requests === undefined
+            ? ""
+            : ` · ${report.model.requests} model request${report.model.requests === 1 ? "" : "s"}`)),
     "",
     `**Merge risk: ${report.summary.risk}**`,
     "",

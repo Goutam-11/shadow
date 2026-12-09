@@ -37,6 +37,8 @@ export function buildReport(input: {
   testsRan?: boolean;
   /** Repo-context size and latency when `review.context: auto` (P1). */
   context?: ReviewReport["context"];
+  /** Present only when the verifier pass ran; audit trail for P2. */
+  verification?: ReviewReport["verification"];
 }): ReviewReport {
   const counts = countSeverities(input.findings);
   const effort = effortFor({
@@ -96,6 +98,7 @@ export function buildReport(input: {
       assessment: [...(input.assessment ?? [])],
     },
     findings: [...input.findings],
+    ...(input.verification === undefined ? {} : { verification: input.verification }),
   };
 }
 
