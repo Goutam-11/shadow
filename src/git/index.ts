@@ -226,6 +226,16 @@ export function readHead(cwd: string): string {
 export function contentUnchangedSince(cwd: string, path: string, sha: string): boolean {
   const commit = readCommit(cwd, sha);
   if (commit === undefined) return false;
+  return contentUnchangedAtCommit(cwd, path, commit);
+}
+
+/**
+ * `contentUnchangedSince` with an already-resolved commit, so callers that had
+ * to resolve the sha (e.g. to tell an unknown sha from a changed path) do not
+ * spawn `git rev-parse` twice.
+ */
+export function contentUnchangedAtCommit(cwd: string, path: string, commit: string): boolean {
+  if (!isRepoRelativePath(path)) return false;
 
   const recorded = revisionFile(cwd, commit, path);
   if (recorded === undefined) return false;
@@ -389,6 +399,7 @@ export function skipReasonFor(
 
 /** The bytes of `path` at `commit`, or `undefined` when the path did not exist there. */
 function revisionFile(cwd: string, commit: string, path: string): Buffer | undefined {
+  if (!isRepoRelativePath(path)) return undefined;
   const result = spawnSync("git", ["show", `${commit}:${path}`], {
     cwd,
     maxBuffer: 64 * 1024 * 1024,
@@ -399,6 +410,7 @@ function revisionFile(cwd: string, commit: string, path: string): Buffer | undef
 
 /** The working-tree bytes of `path`, or `undefined` when it is absent or outside `cwd`. */
 function workingFile(cwd: string, path: string): Buffer | undefined {
+  if (!isRepoRelativePath(path)) return undefined;
   const root = resolve(cwd);
   const absolute = resolve(root, path);
   if (absolute !== root && !absolute.startsWith(`${root}${sep}`)) return undefined;
@@ -407,6 +419,12 @@ function workingFile(cwd: string, path: string): Buffer | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Only a POSIX repo-relative path is allowed to reach `git show` or the filesystem. */
+function isRepoRelativePath(path: string): boolean {
+  if (path === "" || path.startsWith("/") || path.includes("\0")) return false;
+  return !path.split("/").includes("..");
 }
 
 function revParse(cwd: string, ref: string): string {

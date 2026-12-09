@@ -171,3 +171,18 @@ describe("contentUnchangedSince", () => {
     expect(contentUnchangedSince(root, "src/new.ts", sha)).toBe(false);
   });
 });
+
+describe("contentUnchangedSince path handling", () => {
+  test("accepts colon and leading-dash names, rejects repo escapes", () => {
+    const root = makeRepo();
+    write(root, "src/odd:name.ts", "export const odd = 1;\n");
+    write(root, "-dash.ts", "export const dash = 1;\n");
+    commitAll(root);
+    const sha = git(root, ["rev-parse", "HEAD"]);
+
+    expect(contentUnchangedSince(root, "src/odd:name.ts", sha)).toBe(true);
+    expect(contentUnchangedSince(root, "-dash.ts", sha)).toBe(true);
+    expect(contentUnchangedSince(root, "../escape.ts", sha)).toBe(false);
+    expect(contentUnchangedSince(root, "/etc/passwd", sha)).toBe(false);
+  });
+});

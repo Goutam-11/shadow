@@ -344,6 +344,8 @@ A finding is suppressed when its `path` matches an entry exactly (and its
 since the entry's `sha`**. Without `sha` the entry is permanent until it is
 removed from `.review.yml`. A change to that path after `sha` re-opens the
 finding, and the next review may raise it again with the new evidence. The
+comparison is against the working tree (identical to the reviewed head in CI),
+so a local uncommitted edit re-opens a dismissal just like a new commit. The
 pipeline passes the currently active entries to the model as an untrusted
 `<dismissed>` block and then drops matching findings itself, so a model that
 re-raises one cannot get it posted. Validation is strict: `path` and `reason`

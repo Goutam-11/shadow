@@ -1,4 +1,4 @@
-import { contentUnchangedSince, readCommit } from "../git.ts";
+import { contentUnchangedAtCommit, readCommit } from "../git.ts";
 import type { FeedbackEntry } from "../config.ts";
 import type { Finding } from "../report.ts";
 
@@ -18,23 +18,35 @@ export interface DismissalState {
   unresolved: FeedbackEntry[];
 }
 
-/** Classify every entry against the working tree. Read-only; never writes a marker. */
+/**
+ * Classify every entry against the working tree. Read-only; never writes a
+ * marker. The working tree is what a local review diffs, and it equals the
+ * reviewed PR head in CI's clean checkout, so a dirty local edit re-opens a
+ * dismissal exactly like a new commit would. Shas are resolved once and cached
+ * per distinct value, because `contentUnchangedAtCommit` takes the commit.
+ */
 export function resolveDismissals(
   entries: readonly FeedbackEntry[],
   cwd: string,
 ): DismissalState {
   const state: DismissalState = { active: [], reopened: [], unresolved: [] };
+  const commits = new Map<string, string | null>();
 
   for (const entry of entries) {
     if (entry.sha === undefined) {
       state.active.push(entry);
       continue;
     }
-    if (readCommit(cwd, entry.sha) === undefined) {
+    let commit = commits.get(entry.sha);
+    if (commit === undefined) {
+      commit = readCommit(cwd, entry.sha) ?? null;
+      commits.set(entry.sha, commit);
+    }
+    if (commit === null) {
       state.unresolved.push(entry);
       continue;
     }
-    if (contentUnchangedSince(cwd, entry.path, entry.sha)) {
+    if (contentUnchangedAtCommit(cwd, entry.path, commit)) {
       state.active.push(entry);
     } else {
       state.reopened.push(entry);
