@@ -47,7 +47,12 @@ export {
   reviewMarker,
 } from "./markers.ts";
 
-export { MAX_WALKTHROUGH_CHARS, MAX_WALKTHROUGH_FINDINGS, renderWalkthrough } from "./walkthrough.ts";
+export {
+  MAX_WALKTHROUGH_CHARS,
+  MAX_WALKTHROUGH_FINDINGS,
+  WALKTHROUGH_TRUNCATED,
+  renderWalkthrough,
+} from "./walkthrough.ts";
 export { renderInlineComment } from "./inline.ts";
 export {
   renderFailureComment,

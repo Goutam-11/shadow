@@ -12,6 +12,7 @@ import { buildUserPrompt, buildVerifyPrompt, MAX_PROMPT_TOOL_FINDINGS } from "..
 import {
   MAX_WALKTHROUGH_CHARS,
   MAX_WALKTHROUGH_FINDINGS,
+  WALKTHROUGH_TRUNCATED,
   renderWalkthrough,
   type Finding,
   type ReviewReport,
@@ -416,7 +417,45 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
     expect(body.length).toBeLessThan(65_536);
     expect(body.length).toBeLessThanOrEqual(MAX_WALKTHROUGH_CHARS);
     expect(body.startsWith("<!-- shadow:review v1 sha=abc -->")).toBe(true);
-    expect(body).toContain("walkthrough truncated; 300 findings on the check");
+    expect(body).toContain(`${WALKTHROUGH_TRUNCATED}; 300 findings on the check`);
+    expect((body.match(/^```/gm) ?? []).length % 2).toBe(0);
+    expect((body.match(/<details>/g) ?? []).length).toBe(
+      (body.match(/<\/details>/g) ?? []).length,
+    );
+  });
+
+  test("a single line longer than the backstop is still hard-capped and well-formed", () => {
+    const findings = syntheticFindings(1);
+    const report: ReviewReport = {
+      version: 1,
+      tool: { name: "shadow", version: "1.0.0" },
+      target: { mode: "local", headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
+      generatedAt: new Date().toISOString(),
+      model: null,
+      diff: { filesReviewed: 1, filesSkipped: [], truncated: [] },
+      summary: {
+        verdict: "comment",
+        oneLine: "One finding.",
+        effort: 1,
+        risk: "low",
+        counts: { blocker: 0, major: 0, minor: 1, nit: 0 },
+      },
+      walkthrough: {
+        files: [{ path: "src/app.ts", purpose: "TypeScript source", risk: "medium" }],
+        diagram: "flowchart LR\n  A --> B",
+        risks: [`risk ${"x".repeat(100_000)}`],
+      },
+      findings,
+    };
+    const body = renderWalkthrough(report, {
+      marker: "<!-- shadow:review v1 sha=abc -->",
+      extraFindings: findings,
+    });
+
+    expect(body.length).toBeLessThanOrEqual(MAX_WALKTHROUGH_CHARS);
+    expect(body.length).toBeLessThan(65_536);
+    expect(body.startsWith("<!-- shadow:review v1 sha=abc -->")).toBe(true);
+    expect(body).toContain(WALKTHROUGH_TRUNCATED);
     expect((body.match(/^```/gm) ?? []).length % 2).toBe(0);
     expect((body.match(/<details>/g) ?? []).length).toBe(
       (body.match(/<\/details>/g) ?? []).length,
