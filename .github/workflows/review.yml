@@ -185,6 +185,34 @@ jobs:
             echo "::warning::package.json has no supported lockfile (bun.lock, bun.lockb, package-lock.json, pnpm-lock.yaml, yarn.lock); target dependencies were not installed"
           fi
 
+      - name: Use shadow's Semgrep rules when the target has none
+        id: semgrep-rules
+        working-directory: target
+        env:
+          SHADOW_SRC: ${{ github.workspace }}/.shadow-src
+        run: |
+          fallback=false
+          source=""
+          if [ ! -f .semgrep.yml ] && [ ! -f .semgrep.yaml ] && [ ! -f semgrep.yml ] && [ ! -f semgrep.yaml ]; then
+            if [ -f "$SHADOW_SRC/.semgrep.yml" ]; then
+              cp "$SHADOW_SRC/.semgrep.yml" .semgrep.yml
+              # readDiff includes untracked files; keep the copied fallback out
+              # of the reviewed diff while Semgrep still sees it as the local rule file.
+              if [ -d .git ]; then
+                mkdir -p .git/info
+                grep -qxF '.semgrep.yml' .git/info/exclude 2>/dev/null || \
+                  echo '.semgrep.yml' >> .git/info/exclude
+              fi
+              echo "no target Semgrep config; using shadow's .semgrep.yml"
+              fallback=true
+              source="$SHADOW_SRC/.semgrep.yml"
+            else
+              echo "::warning::no target Semgrep config and shadow's .semgrep.yml is unavailable; semgrep will skip"
+            fi
+          fi
+          echo "fallback=$fallback" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+
       - name: Check shadow App credentials
         id: app-creds
         env:
@@ -229,6 +257,8 @@ jobs:
           SHADOW_SOURCE_REPO: ${{ job.workflow_repository }}
           SHADOW_SOURCE_SHA: ${{ job.workflow_sha }}
           SHADOW_SOURCE_REF: ${{ job.workflow_ref }}
+          SHADOW_SEMGREP_FALLBACK: ${{ steps.semgrep-rules.outputs.fallback }}
+          SHADOW_SEMGREP_SOURCE: ${{ steps.semgrep-rules.outputs.source }}
         run: |
           if [ -f "$GITHUB_WORKSPACE/.shadow-src/src/action.ts" ]; then
             echo "resolved shadow source: $SHADOW_SOURCE_REPO@$SHADOW_SOURCE_SHA ($SHADOW_SOURCE_REF)"

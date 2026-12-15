@@ -164,6 +164,29 @@ checkout's `node_modules/.bin/tsc`, then `tsc` on `PATH`. The workflow sets
 TypeScript target gets a real `tsc` run even without its own TypeScript
 install. Locally the target's `node_modules/.bin/tsc` is tried first.
 
+Semgrep rules: the workflow uses the target's own `.semgrep.yml`,
+`.semgrep.yaml`, `semgrep.yml` or `semgrep.yaml` when one exists. If the
+target has none, it copies shadow's `.semgrep.yml` into the target and the
+walkthrough's semgrep note says `using shadow's rules (no target config)`.
+Target files always win, and Semgrep still runs offline against that local
+rule file only. The copied fallback is added to `.git/info/exclude` so it does
+not appear as an untracked file in the reviewed diff; the runner labels the
+note as shadow's rules only when the local file matches the shadow source.
+
+Tool evidence is capped: 20 accepted findings per tool and 50 overall, with
+duplicate rule/path/line matches skipped. The tool note reports
+`N over cap` and `N duplicate(s) skipped`; the review and verifier prompts show
+at most 50 tool findings (with an omitted-count line), and the walkthrough
+lists at most 50 extra findings with an overflow row. A noisy linter therefore
+cannot push the walkthrough past GitHub's 65,536-character comment limit;
+the report and check annotations still carry the accepted findings. A hard
+60,000-character backstop covers the rest of the comment (large file tables,
+assessments, risks and warnings) and truncates with `walkthrough truncated; N
+findings on the check`. The total cap is consumed in the fixed runner order
+`tsc` → `eslint` → `biome` → `ruff` → `mypy` → `semgrep` → `gitleaks` → `osv`;
+once 50 findings are accepted, a later tool's in-range matches are reported as
+`N over cap` in its note.
+
 The workflow installs target dependencies from the first lockfile it finds at
 the repository root, in this order:
 
@@ -270,6 +293,7 @@ review agree about the same code.
 | warning: `pnpm is not on the runner` or `yarn is not on the runner` | the target lockfile needs a manager the workflow does not install | install that manager in a prior caller step, or use a supported lockfile |
 | warning: `package.json has no supported lockfile` | no `bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock` at the root | add a supported lockfile, or install dependencies in your own workflow step before calling shadow |
 | `tsc: skipped — version mismatch` | a `tsc` on `PATH` is not the pinned 5.9.3 | the workflow sets `SHADOW_TSC` to the pinned binary; locally set `SHADOW_TSC` or install typescript 5.9.3 |
+| `semgrep: skipped — no local rule config` | no target rule file and shadow's fallback rules were not copied (a local CLI run, or `.shadow-src` is unavailable) | add a target `.semgrep.yml` or run through `review.yml`, which copies shadow's rules when the target has none |
 
 ## What is not verified
 

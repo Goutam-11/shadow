@@ -20,6 +20,10 @@ export const TOOL_NAMES = [
 export type ToolName = (typeof TOOL_NAMES)[number];
 export type ToolPaths = Partial<Record<ToolName, string>>;
 
+/** Deterministic tool evidence is bounded: 20 findings per tool, 50 overall. */
+export const MAX_TOOL_FINDINGS_PER_TOOL = 20;
+export const MAX_TOOL_FINDINGS_TOTAL = 50;
+
 /** Test execution is evidence, not a lint pass, but it is reported like a tool. */
 export type ToolOutcomeName = ToolName | "tests";
 

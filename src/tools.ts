@@ -7,6 +7,8 @@
  * concern and one module per tool.
  */
 export {
+  MAX_TOOL_FINDINGS_PER_TOOL,
+  MAX_TOOL_FINDINGS_TOTAL,
   OSV_TARGET_BASENAMES,
   TOOL_NAMES,
   TOOL_PINS,

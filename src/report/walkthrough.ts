@@ -2,6 +2,11 @@ import { brandLine } from "./markers.ts";
 import { assessmentLines, severityHeading, shortSha } from "./text.ts";
 import type { ReviewReport, WalkthroughDelta, WalkthroughExtras } from "./types.ts";
 
+/** Keep a noisy tool run from pushing the walkthrough past GitHub's 65,536-char limit. */
+export const MAX_WALKTHROUGH_FINDINGS = 50;
+export const MAX_WALKTHROUGH_CHARS = 60_000;
+export const WALKTHROUGH_TRUNCATED = "walkthrough truncated";
+
 /**
  * The walkthrough comment. Unlike the CLI's markdown, findings stay out of the
  * body: they are posted inline. Only findings that could not be posted inline,
@@ -76,15 +81,22 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
   }
 
   if (extras.extraFindings !== undefined && extras.extraFindings.length > 0) {
+    const shown = extras.extraFindings.slice(0, MAX_WALKTHROUGH_FINDINGS);
+    const omitted = extras.extraFindings.length - shown.length;
     lines.push(
       `<details><summary>${extras.extraFindings.length} more finding${extras.extraFindings.length === 1 ? "" : "s"} (not posted inline)</summary>`,
       "",
       "| Severity | Location | Finding | Why it matters |",
       "| --- | --- | --- | --- |",
-      ...extras.extraFindings.map(
+      ...shown.map(
         (finding) =>
           `| ${finding.severity} | \`${finding.path}:${finding.line}\` | ${escapeCell(finding.title)} | ${escapeCell(clip(finding.body.replace(/\s+/g, " ").trim(), 180))} |`,
       ),
+      ...(omitted > 0
+        ? [
+            `| … | — | ${omitted} more finding${omitted === 1 ? "" : "s"} not listed; see the check annotations. | — |`,
+          ]
+        : []),
       "",
       "</details>",
       "",
@@ -92,19 +104,40 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
   }
 
   if (extras.inlineFailures !== undefined && extras.inlineFailures.length > 0) {
+    const shown = extras.inlineFailures.slice(0, MAX_WALKTHROUGH_FINDINGS);
+    const omitted = extras.inlineFailures.length - shown.length;
     lines.push(
       `**${extras.inlineFailures.length} inline comment${extras.inlineFailures.length === 1 ? "" : "s"} could not be posted.** The findings are listed here so none are lost.`,
       "",
-      ...extras.inlineFailures.map(
+      ...shown.map(
         (finding) =>
-          `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}\n  ${finding.body.replace(/\n/g, "\n  ")}`,
+          `- **${finding.severity}** \`${finding.path}:${finding.line}\` — ${finding.title}\n  ${clip(finding.body, 600).replace(/\n/g, "\n  ")}`,
       ),
+      ...(omitted > 0
+        ? [`- … and ${omitted} more inline failure${omitted === 1 ? "" : "s"}; see the check annotations.`]
+        : []),
       "",
     );
   }
 
   lines.push("<sub>Reply `@shadow review` to re-run.</sub>");
-  return lines.join("\n").trimEnd();
+  const rendered = lines.join("\n").trimEnd();
+  if (rendered.length <= MAX_WALKTHROUGH_CHARS) return rendered;
+  const count = report.findings.length;
+  const suffix = `\n\n_${WALKTHROUGH_TRUNCATED}; ${count} finding${count === 1 ? "" : "s"} on the check._`;
+  // Leave room for closing a cut-off code fence or <details> block so the
+  // truncated comment is still well-formed markdown.
+  const limit = Math.max(0, MAX_WALKTHROUGH_CHARS - suffix.length - 128);
+  const cut = rendered.lastIndexOf("\n", limit);
+  const body = rendered.slice(0, cut > 0 ? cut : limit).trimEnd();
+  const fenceCount = (body.match(/^```/gm) ?? []).length;
+  const openDetails = (body.match(/<details>/g) ?? []).length;
+  const closeDetails = (body.match(/<\/details>/g) ?? []).length;
+  const closers = [
+    ...(fenceCount % 2 === 1 ? ["```"] : []),
+    ...Array.from({ length: Math.max(0, openDetails - closeDetails) }, () => "</details>"),
+  ];
+  return `${body}${closers.length > 0 ? `\n${closers.join("\n")}` : ""}${suffix}`;
 }
 
 function deltaLine(delta: WalkthroughDelta): string {

@@ -4,6 +4,8 @@
  */
 export { runTools } from "./runner.ts";
 export {
+  MAX_TOOL_FINDINGS_PER_TOOL,
+  MAX_TOOL_FINDINGS_TOTAL,
   TOOL_NAMES,
   type RunToolsOptions,
   type TestEvidence,

@@ -19,6 +19,8 @@ export const MAX_PRIOR_FINDINGS = 20;
 export const MAX_PR_BODY_CHARS = 4_000;
 /** `.review.yml` dismissals are context too; the pipeline enforces them anyway. */
 export const MAX_DISMISSALS = 50;
+/** Keep the tool evidence block bounded even for a 300-match linter run. */
+export const MAX_PROMPT_TOOL_FINDINGS = 50;
 
 /**
  * The prompt's section fences. Untrusted text may not contain a literal
@@ -58,6 +60,26 @@ export function neutralisePromptFences(value: string): string {
   return value.replace(SECTION_TAG_PATTERN, (match) =>
     match.replace(/^</, "&lt;").replace(/>$/, "&gt;"),
   );
+}
+
+function renderToolFindings(
+  findings: readonly Finding[],
+  max: number = MAX_PROMPT_TOOL_FINDINGS,
+): string {
+  if (findings.length === 0) return "(none)";
+  const shown = findings.slice(0, Math.max(0, max));
+  const lines = shown.map(
+    (finding) =>
+      `- ${finding.rule} ${finding.path}:${finding.line} ${finding.severity}: ${finding.title}`,
+  );
+  const omitted = findings.length - shown.length;
+  if (omitted > 0) {
+    lines.push(
+      `- (+${omitted} more tool finding${omitted === 1 ? "" : "s"} omitted by the prompt cap; ` +
+        `the report and check still include them)`,
+    );
+  }
+  return neutralisePromptFences(lines.join("\n"));
 }
 
 /**
@@ -306,16 +328,7 @@ export function buildVerifyPrompt(input: VerifyPromptInput): string {
       return file === undefined ? "" : renderAnchoredHunk(finding, file);
     })
     .filter((hunk) => hunk !== "");
-  const tools = input.toolFindings.length
-    ? neutralisePromptFences(
-        input.toolFindings
-          .map(
-            (finding) =>
-              `- ${finding.rule} ${finding.path}:${finding.line} ${finding.severity}: ${finding.title}`,
-          )
-          .join("\n"),
-      )
-    : "(none)";
+  const tools = renderToolFindings(input.toolFindings);
 
   return [
     "Verify the candidate findings below. Return only the JSON object from the system prompt.",
@@ -504,16 +517,7 @@ export function buildUserPrompt(input: PromptInput): string {
   const files = redactSecretLines(input.files, input.toolFindings);
   const sections = files.map((file) => renderFile(file));
   const instructions = input.instructions.trim() === "" ? "(none)" : input.instructions.trim();
-  const tools = input.toolFindings.length
-    ? neutralisePromptFences(
-        input.toolFindings
-          .map(
-            (finding) =>
-              `- ${finding.rule} ${finding.path}:${finding.line} ${finding.severity}: ${finding.title}`,
-          )
-          .join("\n"),
-      )
-    : "(none)";
+  const tools = renderToolFindings(input.toolFindings);
   const notes = input.toolNotes.length
     ? neutralisePromptFences(input.toolNotes.map((note) => `- ${note}`).join("\n"))
     : "(none)";
