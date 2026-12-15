@@ -1,5 +1,6 @@
 import type { IssueComment, ReviewComment } from "../github.ts";
 import type { PriorFindingSummary } from "../prompt.ts";
+import type { Category } from "../report.ts";
 import {
   ERROR_MARKER_PREFIX,
   FINDING_MARKER_PREFIX,
@@ -20,6 +21,8 @@ export function parsePriorFindings(comments: readonly ReviewComment[]): PriorFin
       severity: header?.severity ?? "minor",
       title: header?.title ?? "prior finding",
       commentId: comment.id,
+      line: comment.line,
+      ...(header?.category === undefined ? {} : { category: header.category }),
     });
   }
   return [...byId.values()].slice(0, 20);
@@ -45,12 +48,25 @@ function parseMarkerSuffix(body: string, prefix: string): string | undefined {
   return match?.[1];
 }
 
-function parseInlineHeader(body: string): { severity: PriorFindingSummary["severity"]; title: string } | undefined {
+function parseInlineHeader(
+  body: string,
+): { severity: PriorFindingSummary["severity"]; category: Category | undefined; title: string } | undefined {
   const match = /^\*\*(blocker|major|minor|nit) · ([a-z]+)\*\* — (.+)$/m.exec(body);
   if (match === null) return undefined;
+  const category = match[2];
   return {
     severity: match[1] as PriorFindingSummary["severity"],
     title: (match[3] ?? "").trim().slice(0, 90),
+    category:
+      category === "bug" ||
+      category === "security" ||
+      category === "perf" ||
+      category === "maintainability" ||
+      category === "style" ||
+      category === "docs" ||
+      category === "test"
+        ? category
+        : undefined,
   };
 }
 

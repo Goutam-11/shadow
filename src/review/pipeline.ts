@@ -1,5 +1,6 @@
 import { buildContext } from "../context.ts";
-import { readDiff } from "../git.ts";
+import type { FeedbackEntry } from "../config.ts";
+import { readDiff, type DiffFile } from "../git.ts";
 import { SYSTEM_PROMPT, buildUserPrompt, redactSecretLines } from "../prompt.ts";
 import { serialiseReport, sortFindings, type Finding, type VerificationSummary } from "../report.ts";
 import { runTools } from "../tools.ts";
@@ -14,7 +15,13 @@ import { dismissedBy, resolveDismissals } from "./feedback.ts";
 import { diagramFor } from "./mermaid.ts";
 import { filterFindings, parseModelReview } from "./parse.ts";
 import type { ToolOutcome } from "../tools.ts";
-import type { ReviewDiagnostics, ReviewLocalOptions, ReviewLocalResult } from "./types.ts";
+import type {
+  ChangedFileRanges,
+  PriorFindingContext,
+  ReviewDiagnostics,
+  ReviewLocalOptions,
+  ReviewLocalResult,
+} from "./types.ts";
 
 /**
  * Local review pipeline: git diff -> deterministic tools -> prompt -> model ->
@@ -34,6 +41,90 @@ export function attemptedTools(outcomes: readonly ToolOutcome[]): ToolOutcome[] 
   return outcomes.filter(
     (outcome) => outcome.name !== "tests" && outcome.status !== "skipped",
   );
+}
+
+/**
+ * The prior inline comments come from shadow's own earlier reviews, but they
+ * are still external data. A carried finding keeps its stable id and display
+ * fields; the body only states why it is still open. Its anchor is the prior
+ * comment's line.
+ */
+function carriedFinding(prior: PriorFindingContext): Finding {
+  const line =
+    typeof prior.line === "number" && Number.isInteger(prior.line) && prior.line >= 1
+      ? prior.line
+      : 1;
+  return {
+    id: prior.id,
+    rule: prior.rule ?? "prior",
+    severity: prior.severity,
+    category: prior.category ?? "bug",
+    path: prior.path,
+    line,
+    side: "RIGHT",
+    title: prior.title,
+    body: "Still open from a previous review: this delta does not change the finding's anchor line, so it was not re-reviewed.",
+    evidence: "carried from a prior review (anchor unchanged)",
+    confidence: "high",
+  };
+}
+
+/**
+ * D13/F2: a delta only proves a prior finding fixed when its anchor was
+ * touched. A prior finding whose anchor line is outside the delta's changed
+ * ranges (or whose file is not in the delta) is still open: carry it into the
+ * report and check gate. A deleted file is a code change, so it is not carried.
+ * `.review.yml` feedback can still suppress a carried finding.
+ */
+function carryOpenFindings(input: {
+  priorFindings: readonly PriorFindingContext[] | undefined;
+  findings: readonly Finding[];
+  files: readonly DiffFile[];
+  dismissals: readonly FeedbackEntry[];
+}): Finding[] {
+  if (input.priorFindings === undefined) return [];
+  const currentIds = new Set(input.findings.map((finding) => finding.id));
+  const byPath = new Map(input.files.map((file) => [file.path, file]));
+  const carried: Finding[] = [];
+  for (const prior of input.priorFindings) {
+    if (currentIds.has(prior.id)) continue;
+    const file = byPath.get(prior.path);
+    if (file?.status === "deleted") continue;
+    const anchor = prior.line;
+    if (
+      file !== undefined &&
+      typeof anchor === "number" &&
+      file.ranges.some((range) => anchor >= range.start && anchor <= range.end)
+    ) {
+      continue;
+    }
+    const finding = carriedFinding(prior);
+    if (dismissedBy(finding, input.dismissals) !== undefined) continue;
+    carried.push(finding);
+  }
+  return carried;
+}
+
+function carriedRiskNotes(findings: readonly Finding[]): string[] {
+  return findings.map(
+    (finding) =>
+      `still open from a prior review (anchor unchanged): ${finding.severity} ` +
+      `${finding.path}:${finding.line} "${finding.title}"`,
+  );
+}
+
+function withCarriedOneLine(base: string, carried: readonly Finding[]): string {
+  if (carried.length === 0) return base;
+  const count = carried.length;
+  return `${count} prior finding${count === 1 ? "" : "s"} still open on an unchanged anchor. ${base}`;
+}
+
+function changedRangesFor(files: readonly DiffFile[]): ChangedFileRanges[] {
+  return files.map((file) => ({
+    path: file.path,
+    status: file.status,
+    ranges: file.ranges.map((range) => ({ start: range.start, end: range.end })),
+  }));
 }
 
 /** `1.2k` for thousands so the walkthrough note stays one short line. */
@@ -75,17 +166,28 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   const dismissals = resolveDismissals(options.config.feedback, options.cwd);
 
   if (diff.files.length === 0) {
+    const carried =
+      options.deltaReview === true
+        ? carryOpenFindings({
+            priorFindings: options.priorFindings,
+            findings: [],
+            files: diff.files,
+            dismissals: dismissals.active,
+          })
+        : [];
+    const findings = sortFindings(carried);
+    const baseLine = diff.skipped.length > 0 ? "Nothing reviewable." : "No changes to review.";
     const report = buildReport({
       files: diff.files,
       skipped: diff.skipped,
       truncated: diff.truncated,
-      findings: [],
+      findings,
       target: diff,
       model: null,
-      oneLine: diff.skipped.length > 0 ? "Nothing reviewable." : "No changes to review.",
+      oneLine: withCarriedOneLine(baseLine, carried),
       walkthroughFiles: [],
-      diagram: diagramFor([], [], diff.skipped.length),
-      risks: [...policyRisks, ...tools.notes],
+      diagram: diagramFor([], findings, diff.skipped.length),
+      risks: [...policyRisks, ...tools.notes, ...carriedRiskNotes(carried)],
       testsRan,
       ...(options.target === undefined ? {} : { pr: options.target }),
     });
@@ -95,6 +197,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
       suggestionsDropped: 0,
       changedPaths: diff.files.map((file) => file.path),
+      changedRanges: changedRangesFor(diff.files),
     };
     if (format === "md") {
       const message =
@@ -214,11 +317,25 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
 
   // Deterministic enforcement: the model alone is not trusted to respect the
   // dismissal list, so matching findings are dropped after validation.
-  const findings: Finding[] = [];
+  let findings: Finding[] = [];
   let suppressedFindings = 0;
   for (const finding of allFindings) {
     if (dismissedBy(finding, dismissals.active) === undefined) findings.push(finding);
     else suppressedFindings += 1;
+  }
+
+  const carried =
+    options.deltaReview === true
+      ? carryOpenFindings({
+          priorFindings: options.priorFindings,
+          findings,
+          files: diff.files,
+          dismissals: dismissals.active,
+        })
+      : [];
+  if (carried.length > 0) {
+    findings = sortFindings([...findings, ...carried]);
+    risks.push(...carriedRiskNotes(carried));
   }
 
   if (suppressedFindings > 0) {
@@ -284,10 +401,12 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       // D5 accounting: retries and the verifier pass are real requests.
       requests: response.attempts + verificationRequests,
     },
-    oneLine:
+    oneLine: withCarriedOneLine(
       parsed.oneLine.trim() !== ""
         ? parsed.oneLine
         : findings[0]?.title ?? "No findings from the review.",
+      carried,
+    ),
     walkthroughFiles:
       parsed.walkthrough.files.length > 0
         ? parsed.walkthrough.files
@@ -310,6 +429,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     allAttemptedFailed: attempted.length > 0 && attempted.every((outcome) => outcome.status === "failed"),
     suggestionsDropped: parsed.suggestionsDropped,
     changedPaths: diff.files.map((file) => file.path),
+    changedRanges: changedRangesFor(diff.files),
   };
 
   return { code: 0, out: serialiseReport(report, format), report, diagnostics };

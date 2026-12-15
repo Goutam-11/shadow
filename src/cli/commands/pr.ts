@@ -86,7 +86,6 @@ export async function runPr(args: readonly string[], options: CliOptions): Promi
       report: result.report,
       remote: ctx.remote,
       pr,
-      changedPaths: result.diagnostics.changedPaths,
       diagnostics: result.diagnostics,
       log: (line) => console.error(line),
     });

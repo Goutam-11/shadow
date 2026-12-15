@@ -16,6 +16,7 @@ import {
   type ReviewReport,
   type WalkthroughDelta,
 } from "../report.ts";
+import type { ChangedFileRanges } from "../review.ts";
 import { messageOf, short } from "./helpers.ts";
 import { latestMarkerComment, parseFindingMarker } from "./markers.ts";
 import type { PriorFinding } from "./types.ts";
@@ -36,8 +37,8 @@ export interface PublishInput {
   existingIssueComments: readonly IssueComment[];
   reviewComments: readonly ReviewComment[];
   priorFindings: readonly PriorFinding[];
-  /** Paths in the current diff; prior findings elsewhere are not "fixed". */
-  changedPaths: readonly string[];
+  /** Per-path changed ranges in the current diff; the fixed-reply evidence. */
+  changedRanges: readonly ChangedFileRanges[];
   log: Logger;
 }
 
@@ -156,18 +157,41 @@ export async function publishReview(input: PublishInput): Promise<PublishOutcome
 
 async function replyToVanishedFindings(input: PublishInput): Promise<number> {
   if (input.priorFindings.length === 0) return 0;
+  // D13/F2: only a true delta review can show that a prior anchor changed.
+  // Full and force-push reviews have no comparable "what changed since the
+  // last review" and never claim a finding fixed.
+  if (input.delta.kind !== "delta") return 0;
   const currentIds = new Set(input.report.findings.map((finding) => finding.id));
-  const changedPaths = new Set(input.changedPaths);
+  const changedByPath = new Map(input.changedRanges.map((change) => [change.path, change]));
   let replies = 0;
 
   for (const prior of input.priorFindings) {
     if (currentIds.has(prior.id)) continue;
-    // A delta review only sees the fix commit. A finding in a file this commit
-    // did not touch was not re-checked, so it is not "fixed". An empty set
-    // (unknown diff) therefore claims nothing.
-    if (!changedPaths.has(prior.path)) continue;
-    // A deleted file cannot be "fixed in <sha>"; it is simply gone.
-    const exists = await input.client.fileExistsAtRef(input.owner, input.repo, prior.path, input.headSha);
+    // A touched file is not enough: the prior finding's anchor line must fall
+    // inside a right-side changed range in this delta. A change elsewhere in
+    // the same file neither fixes nor clears it.
+    const change = changedByPath.get(prior.path);
+    if (change === undefined || change.status === "deleted") continue;
+    const anchor = prior.line;
+    if (
+      anchor === null ||
+      !change.ranges.some((range) => anchor >= range.start && anchor <= range.end)
+    ) {
+      continue;
+    }
+    // A deleted file cannot be "fixed in <sha>"; it is simply gone. An
+    // existence-check error must not fail an otherwise completed review: log
+    // it and leave the finding open rather than claiming a fix.
+    let exists: boolean;
+    try {
+      exists = await input.client.fileExistsAtRef(input.owner, input.repo, prior.path, input.headSha);
+    } catch (error) {
+      input.log(
+        `could not check whether ${prior.path} exists at ${short(input.headSha)}; ` +
+          `leaving prior finding ${prior.id} open: ${messageOf(error)}`,
+      );
+      continue;
+    }
     if (!exists) continue;
     const alreadyReplied = input.reviewComments.some(
       (comment) =>

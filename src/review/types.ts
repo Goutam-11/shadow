@@ -1,8 +1,23 @@
 import type { ShadowConfig } from "../config.ts";
+import type { ChangedRange, FileStatus } from "../git.ts";
 import type { ModelClient } from "../model.ts";
 import type { PriorFindingSummary } from "../prompt.ts";
-import type { Finding, ReportFormat, ReviewReport } from "../report.ts";
+import type { Category, Finding, ReportFormat, ReviewReport } from "../report.ts";
 import type { ToolOutcome, ToolPaths } from "../tools.ts";
+
+/** The prior inline comment's anchor and category, when the marker carries them. */
+export interface PriorFindingContext extends PriorFindingSummary {
+  /** Anchor line of the prior inline comment; null when GitHub no longer maps it. */
+  line?: number | null;
+  category?: Category;
+}
+
+/** One file in the current diff and its right-side changed ranges. */
+export interface ChangedFileRanges {
+  path: string;
+  status: FileStatus;
+  ranges: readonly ChangedRange[];
+}
 
 export interface ReviewTarget {
   mode: "pr";
@@ -28,7 +43,13 @@ export interface ReviewLocalOptions {
   policyNote?: string;
   /** The walkthrough posted before this delta; untrusted, used to reconcile. */
   priorWalkthrough?: string;
-  priorFindings?: readonly PriorFindingSummary[];
+  priorFindings?: readonly PriorFindingContext[];
+  /**
+   * True when `baseRef` is the last reviewed SHA. Prior findings whose anchor
+   * line is outside this diff's changed ranges are still open and are carried
+   * into the report (D13/F2).
+   */
+  deltaReview?: boolean;
 }
 
 export interface ReviewDiagnostics {
@@ -38,8 +59,10 @@ export interface ReviewDiagnostics {
   /** Every attempted tool crashed and nothing else can be trusted. */
   allAttemptedFailed: boolean;
   suggestionsDropped: number;
-  /** Paths in this diff; only these can be reconciled as fixed on a delta. */
+  /** Paths in this diff. */
   changedPaths: readonly string[];
+  /** Per-path right-side changed ranges in this diff; the fixed-reply evidence. */
+  changedRanges: readonly ChangedFileRanges[];
 }
 
 export interface ReviewLocalResult {

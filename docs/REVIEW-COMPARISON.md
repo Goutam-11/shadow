@@ -148,7 +148,8 @@ score: §4.4 shows how unequal the "parity" rows are in depth.
 
 - **shadow**: one prior SHA in the marker comment. The next diff is `lastSha..headSha`, the
   walkthrough is edited in place, prior findings are fed back as untrusted context, and vanished
-  findings whose path is in the delta get `fixed in <sha>` replies (`src/action/*`, PLAN F2/D13).
+  findings whose anchor line is inside a changed range of the delta get `fixed in <sha>` replies
+  (`src/action/*`, PLAN F2/D13). Findings whose anchor is unchanged stay open and keep gating.
   There is no per-commit review and no thread resolution.
 - **CodeRabbit**: incremental reviews focus on commits since the last review; it can check
   whether new commits addressed earlier findings, and may resolve the thread with an

@@ -33,6 +33,38 @@ function recordedClient() {
   });
 }
 
+const emptyModelOutput = JSON.stringify({
+  summary: { oneLine: "Delta reviewed." },
+  walkthrough: { files: [], diagram: "flowchart LR\n  A --> B", assessment: [] },
+  findings: [],
+});
+
+function emptyFindingsClient(): ModelClient {
+  return {
+    complete: async () => ({
+      content: emptyModelOutput,
+      usage: { inputTokens: 100, outputTokens: 10 },
+      model: "deepseek-v4.1-flash",
+      attempts: 1,
+    }),
+  };
+}
+
+function deltaFixture() {
+  const fixture = createSeededBugRepo();
+  const home = join(fixture.root, "home");
+  mkdirSync(home, { recursive: true });
+  const config = loadConfig({ cwd: fixture.root, home }).config;
+  config.tools.eslint = "off";
+  config.tools.biome = "off";
+  config.tools.ruff = "off";
+  config.tools.mypy = "off";
+  config.tools.semgrep = "off";
+  config.tools.gitleaks = "off";
+  config.tools.osv = "off";
+  return { root: fixture.root, config, cleanup: fixture.cleanup };
+}
+
 describe("shadow review — phase 2", () => {
   const ruffPath = findRuff();
   const reviewTest = ruffPath === undefined ? test.skip : test;
@@ -136,6 +168,128 @@ describe("shadow review — phase 2", () => {
       expect(result.out).toContain("src/install.ts:42");
       expect(result.out).toMatch(/```mermaid/g);
       expect(result.out.match(/```mermaid/g)?.length).toBe(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+});
+
+describe("delta carry-forward and anchor evidence (issue #44)", () => {
+  const prior = {
+    id: "deadbeef",
+    path: "src/untouched.ts",
+    severity: "blocker" as const,
+    title: "Manifest is written after bake() reads it",
+    line: 12,
+    category: "bug" as const,
+  };
+
+  test("a prior blocker whose anchor is unchanged is carried into the report", async () => {
+    const fixture = deltaFixture();
+    try {
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: emptyFindingsClient(),
+        format: "json",
+        toolPaths: {},
+        deltaReview: true,
+        priorFindings: [prior],
+      });
+
+      const carried = review.report.findings.find((finding) => finding.id === prior.id);
+      expect(carried?.path).toBe("src/untouched.ts");
+      expect(carried?.line).toBe(12);
+      expect(carried?.severity).toBe("blocker");
+      expect(review.report.summary.counts.blocker).toBe(1);
+      expect(review.report.summary.verdict).toBe("request_changes");
+      expect(review.report.summary.oneLine).toContain("1 prior finding still open on an unchanged anchor");
+      expect(
+        review.report.walkthrough.risks.some(
+          (risk) => risk.includes("still open from a prior review") && risk.includes("src/untouched.ts:12"),
+        ),
+      ).toBe(true);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("changed ranges are exposed per path in diagnostics", async () => {
+    const fixture = deltaFixture();
+    try {
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: emptyFindingsClient(),
+        format: "json",
+        toolPaths: {},
+      });
+
+      const install = review.diagnostics.changedRanges.find((file) => file.path === "src/install.ts");
+      expect(install?.status).toBe("modified");
+      expect(install?.ranges).toContainEqual({ start: 28, end: 44 });
+      expect(review.diagnostics.changedPaths).toContain("src/install.ts");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("a prior finding whose anchor line is inside the changed range is not carried", async () => {
+    const fixture = deltaFixture();
+    try {
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: emptyFindingsClient(),
+        format: "json",
+        toolPaths: {},
+        deltaReview: true,
+        priorFindings: [{ ...prior, path: "src/install.ts", line: 42 }],
+      });
+
+      expect(review.report.findings.some((finding) => finding.id === prior.id)).toBe(false);
+      expect(review.report.summary.counts.blocker).toBe(0);
+      expect(review.report.summary.verdict).toBe("clean");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("a path-only .review.yml dismissal suppresses a carried finding", async () => {
+    const fixture = deltaFixture();
+    fixture.config.feedback = [{ path: "src/untouched.ts", reason: "known and accepted" }];
+    try {
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: emptyFindingsClient(),
+        format: "json",
+        toolPaths: {},
+        deltaReview: true,
+        priorFindings: [prior],
+      });
+
+      expect(review.report.findings).toHaveLength(0);
+      expect(review.report.summary.counts.blocker).toBe(0);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  test("a non-delta review does not carry prior findings", async () => {
+    const fixture = deltaFixture();
+    try {
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: emptyFindingsClient(),
+        format: "json",
+        toolPaths: {},
+        priorFindings: [prior],
+      });
+
+      expect(review.report.findings.some((finding) => finding.id === prior.id)).toBe(false);
+      expect(review.report.summary.counts.blocker).toBe(0);
     } finally {
       fixture.cleanup();
     }

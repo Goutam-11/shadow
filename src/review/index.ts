@@ -9,7 +9,9 @@ export { buildReport, walkthroughFilesFor } from "./build.ts";
 export { reviewLocal } from "./pipeline.ts";
 export { ModelOutputError } from "./types.ts";
 export type {
+  ChangedFileRanges,
   ParsedModelReview,
+  PriorFindingContext,
   ReviewDiagnostics,
   ReviewLocalOptions,
   ReviewLocalResult,

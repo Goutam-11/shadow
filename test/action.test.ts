@@ -941,10 +941,14 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     cleanups.push(repo.cleanup);
     const pr = prFor(repo);
 
-    writeFileSync(
-      join(repo.root, "src/install.ts"),
-      `${readFileSync(join(repo.root, "src/install.ts"), "utf8")}\n// ordering fixed\n`,
+    const installPath = join(repo.root, "src/install.ts");
+    const before = readFileSync(installPath, "utf8");
+    const fixed = before.replace(
+      "  // Bake from the manifest.\n  await bake(name); // reads the manifest before it is persisted\n\n  // Persist the manifest after baking.\n  await writeManifest(name, options.version);",
+      "  // Persist the manifest before baking.\n  await writeManifest(name, options.version);\n\n  // Bake from the manifest that was just written.\n  await bake(name);",
     );
+    expect(fixed).not.toBe(before);
+    writeFileSync(installPath, fixed);
     const fixSha = commitAll(repo.root, "fix");
     const fixedPr: PullRequestInfo = { ...pr, headSha: fixSha };
 
@@ -982,6 +986,186 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     expect(fake.replies[0]?.body).toContain(`Fixed in \`${fixSha.slice(0, 7)}\``);
     // unmodified file => not re-checked => no false "fixed" claim
     expect(fake.replies.some((reply) => reply.commentId === 502)).toBe(false);
+  });
+
+  test("a touched file with an unchanged anchor keeps the prior blocker open and claims no fix", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+
+    writeFileSync(
+      join(repo.root, "src/install.ts"),
+      `${readFileSync(join(repo.root, "src/install.ts"), "utf8")}\n// unrelated edit below the anchor\n`,
+    );
+    const editSha = commitAll(repo.root, "unrelated edit");
+    const editedPr: PullRequestInfo = { ...pr, headSha: editSha };
+
+    const fake = new FakeGitHub({
+      pr: editedPr,
+      files: changedFiles(),
+      issueComments: [
+        issueComment(50, `<!-- shadow:review v1 sha=${repo.headSha} -->\n## shadow review — 1 blocker`),
+      ],
+      reviewComments: [
+        reviewComment({
+          id: 501,
+          path: "src/install.ts",
+          line: 45,
+          body: priorBody("deadbeef", "blocker", "Manifest is written after bake() reads it"),
+        }),
+      ],
+    });
+
+    const result = await runFixture({
+      repo,
+      pr: editedPr,
+      fake,
+      model: recordedClient(modelBody([])),
+    });
+
+    expect(result.code).toBe(0);
+    expect(fake.replies).toHaveLength(0);
+    expect(fake.checkRuns[0]?.conclusion).toBe("failure");
+    expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: 1 blocker");
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("still open from a prior review");
+    expect(walkthrough).toContain("src/install.ts:45");
+  });
+
+  test("an unrelated push keeps a prior blocker on the check", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+
+    writeFileSync(
+      join(repo.root, "src/bake.ts"),
+      `${readFileSync(join(repo.root, "src/bake.ts"), "utf8")}\n// unrelated push\n`,
+    );
+    const pushSha = commitAll(repo.root, "unrelated push");
+    const pushedPr: PullRequestInfo = { ...pr, headSha: pushSha };
+
+    const fake = new FakeGitHub({
+      pr: pushedPr,
+      files: changedFiles(),
+      issueComments: [
+        issueComment(50, `<!-- shadow:review v1 sha=${repo.headSha} -->\n## shadow review — 1 blocker`),
+      ],
+      reviewComments: [
+        reviewComment({
+          id: 501,
+          path: "src/install.ts",
+          line: 45,
+          body: priorBody("deadbeef", "blocker", "Manifest is written after bake() reads it"),
+        }),
+      ],
+    });
+
+    const result = await runFixture({
+      repo,
+      pr: pushedPr,
+      fake,
+      model: recordedClient(modelBody([])),
+    });
+
+    expect(result.code).toBe(0);
+    expect(fake.replies).toHaveLength(0);
+    expect(fake.checkRuns[0]?.conclusion).toBe("failure");
+    expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: 1 blocker");
+    const walkthrough = fake.issueComments[0]?.body ?? "";
+    expect(walkthrough).toContain("still open from a prior review");
+    expect(walkthrough).toContain("src/install.ts:45");
+  });
+
+  test("a skipped-only delta still gates on a carried prior blocker", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+
+    writeFileSync(join(repo.root, "src/bake.ts"), "// skipped-only change\n");
+    const pushSha = commitAll(repo.root, "skipped-only change");
+    const pushedPr: PullRequestInfo = { ...pr, headSha: pushSha };
+    const config = fixtureConfig(repo.root);
+    config.review.ignore = ["**/*"];
+
+    const fake = new FakeGitHub({
+      pr: pushedPr,
+      files: changedFiles(),
+      issueComments: [
+        issueComment(50, `<!-- shadow:review v1 sha=${repo.headSha} -->\n## shadow review — 1 blocker`),
+      ],
+      reviewComments: [
+        reviewComment({
+          id: 501,
+          path: "src/install.ts",
+          line: 45,
+          body: priorBody("deadbeef", "blocker", "Manifest is written after bake() reads it"),
+        }),
+      ],
+    });
+
+    const result = await runFixture({
+      repo,
+      pr: pushedPr,
+      fake,
+      model: recordedClient(modelBody([])),
+      config,
+    });
+
+    expect(result.code).toBe(0);
+    expect(fake.replies).toHaveLength(0);
+    expect(fake.checkRuns[0]?.conclusion).toBe("failure");
+    expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: 1 blocker");
+    expect(fake.issueComments[0]?.body).toContain("1 blocker");
+  });
+
+  test("an existence-check error does not fail the completed review", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+
+    const installPath = join(repo.root, "src/install.ts");
+    const before = readFileSync(installPath, "utf8");
+    writeFileSync(
+      installPath,
+      before.replace(
+        "  // Bake from the manifest.\n  await bake(name); // reads the manifest before it is persisted\n\n  // Persist the manifest after baking.\n  await writeManifest(name, options.version);",
+        "  // Persist the manifest before baking.\n  await writeManifest(name, options.version);\n\n  // Bake from the manifest that was just written.\n  await bake(name);",
+      ),
+    );
+    const fixSha = commitAll(repo.root, "fix");
+    const fixedPr: PullRequestInfo = { ...pr, headSha: fixSha };
+
+    const fake = new FakeGitHub({
+      pr: fixedPr,
+      files: changedFiles(),
+      issueComments: [
+        issueComment(50, `<!-- shadow:review v1 sha=${repo.headSha} -->\n## shadow review — 1 blocker`),
+      ],
+      reviewComments: [
+        reviewComment({
+          id: 501,
+          path: "src/install.ts",
+          line: 45,
+          body: priorBody("deadbeef", "blocker", "Manifest is written after bake() reads it"),
+        }),
+      ],
+      fileExists: () => {
+        throw new Error("GitHub API unavailable");
+      },
+    });
+
+    const result = await runFixture({
+      repo,
+      pr: fixedPr,
+      fake,
+      model: recordedClient(modelBody([])),
+    });
+
+    expect(result.code).toBe(0);
+    expect(fake.replies).toHaveLength(0);
+    expect(fake.issueComments[0]?.body).toContain("shadow review");
+    expect(fake.issueComments[0]?.body).not.toContain("could not review");
+    expect(fake.checkRuns[0]?.conclusion).toBe("success");
   });
 
   test("the latest marker comment is updated when stale markers exist", async () => {
@@ -1029,7 +1213,7 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     expect(fake.replies).toHaveLength(0);
   });
 
-  test("an empty changed-path set never claims a fix", async () => {
+  test("an empty changed-range set never claims a fix", async () => {
     const root = makeRepo();
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const fake = new FakeGitHub({
@@ -1050,11 +1234,11 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
       headSha: "a".repeat(40),
       config: fixtureConfig(root),
       report: reportWith([]),
-      delta: { kind: "full", reason: "initial" },
+      delta: { kind: "delta", commits: 1, since: "b".repeat(40) },
       existingIssueComments: [],
       reviewComments: [prior],
       priorFindings: parsePriorFindings([prior]),
-      changedPaths: [],
+      changedRanges: [],
       log: () => {},
     });
 
@@ -1143,6 +1327,7 @@ describe("phase 3 — check annotations (issue #9)", () => {
         allAttemptedFailed: true,
         suggestionsDropped: 0,
         changedPaths: [],
+        changedRanges: [],
       },
       inlineAttempted: 0,
       inlineFailures: 0,
@@ -1193,13 +1378,13 @@ describe("phase 3 — local review --post (F4/D22)", () => {
       report,
       remote: { owner: "Goutam-11", repo: "shadow" },
       pr,
-      changedPaths: [],
       diagnostics: {
         outcomes: [crashed],
         attempted: [crashed],
         allAttemptedFailed: true,
         suggestionsDropped: 0,
         changedPaths: [],
+        changedRanges: [],
       },
     });
 
@@ -1236,6 +1421,7 @@ function emptyDiagnostics() {
     allAttemptedFailed: false,
     suggestionsDropped: 0,
     changedPaths: [],
+    changedRanges: [],
   };
 }
 
