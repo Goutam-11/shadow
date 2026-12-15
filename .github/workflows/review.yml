@@ -88,10 +88,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Resolve the shadow ref this workflow came from
-        id: shadowref
-        run: echo "ref=${GITHUB_WORKFLOW_REF##*@}" >> "$GITHUB_OUTPUT"
-
       - name: Checkout the pull request head
         uses: actions/checkout@v4
         with:
@@ -104,8 +100,12 @@ jobs:
         if: github.repository != 'Goutam-11/shadow'
         uses: actions/checkout@v4
         with:
-          repository: Goutam-11/shadow
-          ref: ${{ steps.shadowref.outputs.ref }}
+          # Inside a reusable workflow the `github` context is the caller's.
+          # `job.workflow_*` identifies the workflow file itself, so @v1
+          # resolves to the tag's commit instead of the caller's PR ref or
+          # default branch.
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .shadow-src
           fetch-depth: 1
 
@@ -146,14 +146,41 @@ jobs:
           chmod +x "$RUNNER_TEMP/tools/osv-scanner"
           "$RUNNER_TEMP/tools/osv-scanner" --version
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          # Pins mirror TOOL_PINS in src/tools/shared.ts. TypeScript is
+          # installed so npm/pnpm/yarn targets without a local tsc still get
+          # a real typecheck; the run step points SHADOW_TSC at this copy.
           npm install --prefix "$RUNNER_TEMP/tools/npm" --no-audit --no-fund \
-            eslint@10.16.0 @biomejs/biome@2.6.10
+            eslint@10.16.0 @biomejs/biome@2.6.10 typescript@5.9.3
           echo "$RUNNER_TEMP/tools/npm/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install the reviewed project's dev dependencies
         working-directory: target
-        if: hashFiles('target/bun.lock') != ''
-        run: bun install --frozen-lockfile
+        if: hashFiles('target/package.json') != ''
+        run: |
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then
+            bun install --frozen-lockfile
+          elif [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          elif [ -f pnpm-lock.yaml ]; then
+            if command -v pnpm >/dev/null 2>&1; then
+              pnpm install --frozen-lockfile
+            else
+              echo "::warning::pnpm-lock.yaml is present but pnpm is not on the runner; target dependencies were not installed"
+            fi
+          elif [ -f yarn.lock ]; then
+            if command -v yarn >/dev/null 2>&1; then
+              yarn_version="$(yarn --version)"
+              if [ "${yarn_version%%.*}" = "1" ]; then
+                yarn install --frozen-lockfile
+              else
+                yarn install --immutable
+              fi
+            else
+              echo "::warning::yarn.lock is present but yarn is not on the runner; target dependencies were not installed"
+            fi
+          else
+            echo "::warning::package.json has no supported lockfile (bun.lock, bun.lockb, package-lock.json, pnpm-lock.yaml, yarn.lock); target dependencies were not installed"
+          fi
 
       - name: Check shadow App credentials
         id: app-creds
@@ -185,12 +212,32 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          # P3 test evidence: only same-repo PRs reach this job (the guard runs
-          # first); local runs keep tools.tests: off. The test child env has the
-          # token, GH_TOKEN, OPENCODE_API_KEY and GITHUB_ENV/PATH removed.
-          SHADOW_TESTS: auto
+          # CI no longer forces SHADOW_TESTS=auto: `tools.tests` in `.review.yml`
+          # is the consumer's opt-in, and `tools.tests: off` stays off. The
+          # shadow repo opts in in its own `.review.yml`. The test child env
+          # still has the token, GH_TOKEN, OPENCODE_API_KEY and GITHUB_ENV/PATH
+          # removed.
+          #
+          # SYNC: TOOL_PINS.tsc in src/tools/shared.ts is 5.9.3; the workflow
+          # test asserts the install and this path stay in step.
+          SHADOW_TSC: ${{ runner.temp }}/tools/npm/node_modules/.bin/tsc
+          # Context values reach the shell through env, never interpolation.
+          SHADOW_REPO: ${{ github.repository }}
+          SHADOW_SOURCE_REPO: ${{ job.workflow_repository }}
+          SHADOW_SOURCE_SHA: ${{ job.workflow_sha }}
+          SHADOW_SOURCE_REF: ${{ job.workflow_ref }}
         run: |
-          if [ -d "$GITHUB_WORKSPACE/.shadow-src/src" ]; then
+          if [ -f "$GITHUB_WORKSPACE/.shadow-src/src/action.ts" ]; then
+            echo "resolved shadow source: $SHADOW_SOURCE_REPO@$SHADOW_SOURCE_SHA ($SHADOW_SOURCE_REF)"
             exec bun "$GITHUB_WORKSPACE/.shadow-src/src/action.ts"
           fi
-          exec bun src/action.ts
+          # Only the shadow repository itself may run the checkout at
+          # `target` (self-hosted PRs): its own code is trusted (D6). Every
+          # other caller must use the workflow's shadow source; never run the
+          # target repository's code with the review token.
+          if [ "$SHADOW_REPO" = "Goutam-11/shadow" ] && [ -f "src/action.ts" ]; then
+            echo "resolved shadow source: self-hosted checkout of $SHADOW_REPO"
+            exec bun src/action.ts
+          fi
+          echo "::error::shadow source is missing at .shadow-src/src/action.ts; refusing to run the target repository's code with the review token" >&2
+          exit 1

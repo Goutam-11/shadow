@@ -22,6 +22,7 @@ tools:
   mypy: false
   semgrep: true
   gitleaks: true
+  tests: auto   # P3 opt-in: the workflow no longer forces SHADOW_TESTS
   osv: auto
 budget:
   maxRequestsPerHour: 40
