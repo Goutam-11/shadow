@@ -3,6 +3,7 @@ version: 1
 model: deepseek-v4.1-flash
 review:
   skipDrafts: true
+  allowEnv: false   # tracked .env/.env* are skipped unless explicitly allowed
   instructions: |
     TypeScript on Bun. Zero runtime dependencies beyond package.json; prefer node: builtins
     and plain functions. Never suggest a framework or a new dependency without a stated reason.

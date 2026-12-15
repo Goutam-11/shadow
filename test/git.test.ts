@@ -127,6 +127,36 @@ describe("readDiff", () => {
     expect(diff.files.map((file) => file.path)).toEqual(["a.ts"]);
   });
 
+  test("skips .env files with reason env unless tracked and explicitly allowed", () => {
+    const root = makeRepo();
+    write(root, ".env", "SECRET=base\n");
+    write(root, "src/app.ts", "export const value = 1;\n");
+    commitAll(root);
+
+    write(root, ".env", "SECRET=changed\n");
+    write(root, ".env.local", "SECRET=untracked\n");
+    write(root, "src/app.ts", "export const value = 2;\n");
+
+    const skipped = readDiff({ cwd: root, baseRef: "origin/main" });
+    const reasons = Object.fromEntries(
+      skipped.skipped.map((file) => [file.path, file.reason]),
+    );
+
+    expect(skipped.files.map((file) => file.path)).toEqual(["src/app.ts"]);
+    expect(reasons[".env"]).toBe("env");
+    expect(reasons[".env.local"]).toBe("env");
+
+    const allowed = readDiff({ cwd: root, baseRef: "origin/main", allowEnv: true });
+    const allowedReasons = Object.fromEntries(
+      allowed.skipped.map((file) => [file.path, file.reason]),
+    );
+
+    expect(allowed.files.map((file) => file.path).sort()).toEqual([".env", "src/app.ts"]);
+    // Explicit allowance never pulls an untracked env file into the prompt.
+    expect(allowedReasons[".env.local"]).toBe("env");
+    expect(allowedReasons[".env"]).toBeUndefined();
+  });
+
   test("a missing base ref is a GitError", () => {
     const root = makeRepo();
     write(root, "a.ts", "export const a = 1;\n");

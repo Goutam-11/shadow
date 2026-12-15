@@ -1,6 +1,6 @@
 import { buildContext } from "../context.ts";
 import { readDiff } from "../git.ts";
-import { SYSTEM_PROMPT, buildUserPrompt } from "../prompt.ts";
+import { SYSTEM_PROMPT, buildUserPrompt, redactSecretLines } from "../prompt.ts";
 import { serialiseReport, sortFindings, type Finding, type VerificationSummary } from "../report.ts";
 import { runTools } from "../tools.ts";
 import {
@@ -48,6 +48,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     ...(options.baseRef === undefined ? {} : { baseRef: options.baseRef }),
     ...(options.staged === undefined ? {} : { staged: options.staged }),
     ignore: options.config.review.ignore,
+    allowEnv: options.config.review.allowEnv,
   });
 
   const tools = runTools({
@@ -56,6 +57,11 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     config: options.config,
     ...(options.toolPaths === undefined ? {} : { paths: options.toolPaths }),
   });
+
+  // Redact gitleaks-matched lines before anything consumes the diff text.
+  // Use the raw findings so suppressing a finding (`--suppress`, rules off)
+  // cannot re-expose the secret value; the findings themselves stay intact.
+  diff.files = redactSecretLines(diff.files, tools.findings);
 
   const suppressed = new Set(options.suppress ?? []);
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);

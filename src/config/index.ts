@@ -49,6 +49,8 @@ export interface ShadowConfig {
     skipDrafts: boolean;
     instructions: string;
     ignore: string[];
+    /** Review tracked `.env`/`.env.*` files; off by default (secrets stay off-prompt). */
+    allowEnv: boolean;
     rules: Record<string, RuleSetting>;
     paths: Record<string, { instructions: string }>;
     /** `auto` attaches bounded read-only repo context to the prompt. */
@@ -110,6 +112,7 @@ const REVIEW_KEYS = [
   "skipDrafts",
   "instructions",
   "ignore",
+  "allowEnv",
   "rules",
   "paths",
   "context",
@@ -132,6 +135,8 @@ const DEFAULT_CONFIG: ShadowConfig = {
     skipDrafts: true,
     instructions: "",
     ignore: [],
+    // Secret-bearing files stay out of the prompt unless explicitly allowed.
+    allowEnv: false,
     rules: {},
     paths: {},
     // Off by default until the eval shows a gain (issue #21, P1).
@@ -324,6 +329,13 @@ function validateReview(raw: unknown, file: string): PlainObject {
       throw new ConfigError(`review.ignore must be an array of strings in ${file}`);
     }
     out.ignore = [...ignore];
+  }
+
+  if ("allowEnv" in raw) {
+    if (typeof raw.allowEnv !== "boolean") {
+      throw new ConfigError(`review.allowEnv must be a boolean in ${file}`);
+    }
+    out.allowEnv = raw.allowEnv;
   }
 
   if ("rules" in raw) out.rules = validateRules(raw.rules, file);
