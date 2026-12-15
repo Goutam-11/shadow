@@ -117,7 +117,9 @@ describe("workflow contracts", () => {
     const checkout = reviewSteps().find((step) => step.with?.path === ".shadow-src");
     expect(checkout).toBeDefined();
     expect(checkout?.uses).toBe("actions/checkout@v4");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal workflow expression
     expect(checkout?.with?.repository).toBe("${{ job.workflow_repository }}");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal workflow expression
     expect(checkout?.with?.ref).toBe("${{ job.workflow_sha }}");
     expect(checkout?.if).toBe("github.repository != 'Goutam-11/shadow'");
     expect(reviewSteps().some((step) => step.id === "shadowref")).toBe(false);
@@ -139,6 +141,7 @@ describe("workflow contracts", () => {
 
     const run = stepNamed("Run shadow");
     expect(run.env?.SHADOW_TSC).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal workflow expression
       "${{ runner.temp }}/tools/npm/node_modules/.bin/tsc",
     );
   });
@@ -239,11 +242,28 @@ describe("workflow contracts", () => {
 });
 
 describe("target dependency installation", () => {
-  test("the step is gated on package.json", () => {
+  test("the step has no GitHub expression gate and targets the checkout", () => {
     const step = stepNamed("Install the reviewed project's dev dependencies");
-    expect(step.if).toBe("hashFiles('target/package.json') != ''");
+    expect(step.if).toBeUndefined();
     expect(step["working-directory"]).toBe("target");
     expect(step.name).toBeDefined();
+  });
+
+  test("a target without package.json skips dependency installation", () => {
+    const workspace = scratch();
+    const target = join(workspace, "target");
+    const bin = join(workspace, "bin");
+    mkdirSync(target, { recursive: true });
+    mkdirSync(bin);
+    for (const manager of ["bun", "npm", "pnpm", "yarn"]) shim(bin, manager);
+    const log = join(workspace, "commands.log");
+    const result = runScript(scriptFor("Install the reviewed project's dev dependencies"), target, {
+      COMMAND_LOG: log,
+      PATH: bin,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("no package.json at the target root; skipping dependency install");
+    expect(readLog(log)).toBe("");
   });
 
   function installScenario(

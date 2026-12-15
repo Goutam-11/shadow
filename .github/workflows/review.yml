@@ -155,8 +155,11 @@ jobs:
 
       - name: Install the reviewed project's dev dependencies
         working-directory: target
-        if: hashFiles('target/package.json') != ''
         run: |
+          if [ ! -f package.json ]; then
+            echo "no package.json at the target root; skipping dependency install"
+            exit 0
+          fi
           if [ -f bun.lock ] || [ -f bun.lockb ]; then
             bun install --frozen-lockfile
           elif [ -f package-lock.json ]; then
