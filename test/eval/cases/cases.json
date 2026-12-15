@@ -4,6 +4,7 @@
     "src/app.ts": "// app entry\nexport const app = true;\n",
     "src/store.ts": "export function findUser(id: string) { return users[id]; }\n",
     "src/types.ts": "export interface User { name: string }\n",
+    "src/auth.ts": "export function name(user: { name: string } | null): string {\n  if (!user) return \"unknown\";\n  return user.name;\n}\n",
     "test/math.test.ts": "import { test } from \"bun:test\";\n"
   },
   "cases": [
@@ -806,6 +807,26 @@
             "confidence": "high"
           }
         ]
+      }
+    },
+    {
+      "id": "deletion-01",
+      "kind": "deletion-only change",
+      "head": {
+        "src/auth.ts": "export function name(user: { name: string } | null): string {\n  return user.name;\n}\n"
+      },
+      "expected": [],
+      "response": {
+        "summary": {
+          "oneLine": "The null check before user.name was removed."
+        },
+        "walkthrough": {
+          "files": [],
+          "diagram": "",
+          "risks": [],
+          "assessment": []
+        },
+        "findings": []
       }
     },
     {

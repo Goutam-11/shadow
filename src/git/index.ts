@@ -16,6 +16,18 @@ export interface ChangedRange {
   end: number;
 }
 
+export interface RemovedLine {
+  /** 1-based, inclusive, in the OLD file. */
+  line: number;
+  /** Old-side text without the leading `-`. */
+  text: string;
+  /**
+   * New-side line after which this removal sits in diff order; 0 is before
+   * the first new line. Optional for callers that only need display data.
+   */
+  afterLine?: number;
+}
+
 export interface DiffFile {
   path: string;
   status: FileStatus;
@@ -24,6 +36,11 @@ export interface DiffFile {
   content: string;
   /** Changed ranges in the new file, capped to the review budget. */
   ranges: ChangedRange[];
+  /**
+   * Old-side lines removed by the diff, with old line numbers, in diff order.
+   * Findings still anchor only to new-side `ranges`; these are review context.
+   */
+  removedLines?: RemovedLine[];
   truncated: boolean;
   keptLines: number;
   totalLines: number;
@@ -176,6 +193,7 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
 
     let content = "";
     let ranges: ChangedRange[] = [];
+    let removedLines: RemovedLine[] = [];
     let totalLines = stat.additions + stat.deletions;
     let additions = stat.additions;
 
@@ -192,13 +210,37 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
         additions = totalLines;
         ranges = totalLines > 0 ? [{ start: 1, end: totalLines }] : [];
       } else {
-        ranges = changedRanges(cwd, mergeBase, path, staged);
+        const parsed = parseUnifiedDiff(cwd, mergeBase, path, staged);
+        ranges = parsed.ranges;
+        removedLines = parsed.removedLines;
       }
+    } else {
+      removedLines = parseUnifiedDiff(cwd, mergeBase, path, staged).removedLines;
     }
 
     const cap = isUntracked ? UNTRACKED_CAP : TRACKED_CAP;
     const keptLines = Math.min(totalLines, cap);
     if (totalLines > cap) truncated.push({ path, keptLines, totalLines });
+    const newTotal = ranges.reduce(
+      (sum, range) => sum + (range.end - range.start + 1),
+      0,
+    );
+    const removedTotal = removedLines.length;
+    let newBudget = keptLines;
+    let removedBudget = keptLines;
+    if (newTotal + removedTotal > keptLines && newTotal > 0 && removedTotal > 0) {
+      // Split the shared D15 budget proportionally, but reserve a floor of up
+      // to a quarter of the budget for removals so a large addition cannot
+      // starve a dropped guard or check out of the prompt.
+      const removedFloor = Math.min(removedTotal, Math.floor(keptLines / 4));
+      const proportional = Math.ceil((keptLines * removedTotal) / (newTotal + removedTotal));
+      removedBudget = Math.min(
+        removedTotal,
+        Math.max(1, removedFloor, proportional),
+        keptLines,
+      );
+      newBudget = Math.max(0, keptLines - removedBudget);
+    }
 
     files.push({
       path,
@@ -206,7 +248,8 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
       additions,
       deletions: stat.deletions,
       content,
-      ranges: capRanges(ranges, keptLines),
+      ranges: capRanges(ranges, newBudget),
+      removedLines: removedLines.slice(0, removedBudget),
       truncated: totalLines > cap,
       keptLines,
       totalLines,
@@ -517,12 +560,12 @@ function parseNameStatus(output: string): Map<string, FileStatus> {
   return statuses;
 }
 
-function changedRanges(
+function parseUnifiedDiff(
   cwd: string,
   mergeBase: string,
   path: string,
   staged: boolean,
-): ChangedRange[] {
+): { ranges: ChangedRange[]; removedLines: RemovedLine[] } {
   const output = gitText(cwd, [
     "diff",
     "--unified=0",
@@ -533,14 +576,41 @@ function changedRanges(
     path,
   ]);
   const ranges: ChangedRange[] = [];
+  const removedLines: RemovedLine[] = [];
+  let inHunk = false;
+  let oldLine = 0;
+  let newLine = 0;
+  let newCount = 0;
+  let newStart = 0;
   for (const line of output.split("\n")) {
-    const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-    if (match === null) continue;
-    const start = Number(match[1]);
-    const count = match[2] === undefined ? 1 : Number(match[2]);
-    if (count > 0) ranges.push({ start, end: start + count - 1 });
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (header !== null) {
+      inHunk = true;
+      oldLine = Number(header[1]);
+      newStart = Number(header[3]);
+      newCount = header[4] === undefined ? 1 : Number(header[4]);
+      newLine = newStart;
+      if (newCount > 0) ranges.push({ start: newStart, end: newStart + newCount - 1 });
+      continue;
+    }
+    if (!inHunk) continue;
+    if (line.startsWith("-")) {
+      // With --unified=0 the new side of a pure deletion hunk has count 0;
+      // its insertion point is after `newStart`, not before it.
+      removedLines.push({
+        line: oldLine,
+        text: line.slice(1),
+        afterLine: newCount === 0 ? newStart : newLine - 1,
+      });
+      oldLine += 1;
+    } else if (line.startsWith("+")) {
+      newLine += 1;
+    } else if (line.startsWith(" ")) {
+      oldLine += 1;
+      newLine += 1;
+    }
   }
-  return ranges;
+  return { ranges, removedLines };
 }
 
 function capRanges(ranges: readonly ChangedRange[], keptLines: number): ChangedRange[] {

@@ -82,25 +82,63 @@ export function redactSecretLines(
     byLine.set(finding.line, labels);
     perFile.set(finding.path, byLine);
   }
-  if (perFile.size === 0) return [...files];
+  const hasRemoved = files.some((file) => (file.removedLines?.length ?? 0) > 0);
+  if (perFile.size === 0 && !hasRemoved) return [...files];
 
   return files.map((file) => {
     const byLine = perFile.get(file.path);
-    if (byLine === undefined || file.content === "") return file;
-    const lines = file.content.split("\n");
-    let changed = false;
-    for (const [lineNumber, labels] of byLine) {
-      if (lineNumber > lines.length) continue;
-      const original = lines[lineNumber - 1] ?? "";
-      const indent = /^[ \t]*/.exec(original)?.[0] ?? "";
-      const replacement = `${indent}${[...labels].sort().join(" ")}`;
-      if (original !== replacement) {
-        lines[lineNumber - 1] = replacement;
-        changed = true;
+    let content = file.content;
+    if (byLine !== undefined && content !== "") {
+      const lines = content.split("\n");
+      let changed = false;
+      for (const [lineNumber, labels] of byLine) {
+        if (lineNumber > lines.length) continue;
+        const original = lines[lineNumber - 1] ?? "";
+        const indent = /^[ \t]*/.exec(original)?.[0] ?? "";
+        const replacement = `${indent}${[...labels].sort().join(" ")}`;
+        if (original !== replacement) {
+          lines[lineNumber - 1] = replacement;
+          changed = true;
+        }
       }
+      if (changed) content = lines.join("\n");
     }
-    return changed ? { ...file, content: lines.join("\n") } : file;
+    let removedLines = file.removedLines;
+    let removedChanged = false;
+    if (removedLines !== undefined) {
+      removedLines = removedLines.map((entry) => {
+        if (!containsSecretText(entry.text)) return entry;
+        const indent = /^[ \t]*/.exec(entry.text)?.[0] ?? "";
+        removedChanged = true;
+        return { ...entry, text: `${indent}[REDACTED:removed-secret]` };
+      });
+    }
+    if (content === file.content && !removedChanged) return file;
+    return {
+      ...file,
+      content,
+      ...(removedLines === undefined ? {} : { removedLines }),
+    };
   });
+}
+
+/**
+ * Removed lines are historical: gitleaks scans the working tree, so a secret
+ * deleted by the PR has no tool finding to redact it. Redact common credential
+ * shapes before any removed line reaches a prompt.
+ */
+const REMOVED_SECRET_PATTERNS: readonly RegExp[] = [
+  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/,
+  /\bsk-[A-Za-z0-9_-]{16,}/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)\s*[:=]\s*["'][^"']{8,}["']/i,
+];
+
+function containsSecretText(text: string): boolean {
+  return REMOVED_SECRET_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 export interface DismissedFinding {
@@ -319,12 +357,37 @@ function renderAnchoredHunk(finding: Finding, file: DiffFile): string {
   );
   if (last < first) return "";
 
-  const width = String(last).length;
+  // Mirror the diff render for removals near the anchored slice. A removal
+  // stored without an anchor position is still shown as context.
+  const removed = (file.removedLines ?? []).filter(
+    (entry) =>
+      entry.afterLine === undefined || (entry.afterLine >= first - 1 && entry.afterLine <= last),
+  );
+  const width = String(Math.max(last, ...removed.map((entry) => entry.line))).length;
   const lines: string[] = [];
+  const byAfter = new Map<number, typeof removed>();
+  const unanchored: typeof removed = [];
+  for (const entry of removed) {
+    if (entry.afterLine === undefined) {
+      unanchored.push(entry);
+      continue;
+    }
+    const bucket = byAfter.get(entry.afterLine) ?? [];
+    bucket.push(entry);
+    byAfter.set(entry.afterLine, bucket);
+  }
+  const emitRemoved = (entries: ReadonlyArray<(typeof removed)[number]>): void => {
+    for (const entry of entries) {
+      lines.push(`${String(entry.line).padStart(width, " ")} - ${neutralisePromptFences(entry.text)}`);
+    }
+  };
   for (let line = first; line <= last; line += 1) {
+    emitRemoved(byAfter.get(line - 1) ?? []);
     const anchored = line >= anchorStart && line <= finding.line;
     lines.push(`${String(line).padStart(width, " ")} ${anchored ? ">" : " "} ${content[line - 1] ?? ""}`);
   }
+  emitRemoved(byAfter.get(last) ?? []);
+  emitRemoved(unanchored);
   return [
     `## File: ${neutralisePromptFences(file.path)} (${file.status})`,
     `<hunk candidate="${neutralisePromptFences(finding.id)}" lines="${first}-${last}" anchored="${anchorStart}-${finding.line}">`,
@@ -354,7 +417,7 @@ export function buildAskPrompt(input: AskPromptInput): string {
         )
         .join("\n")
     : "(none)";
-  const sections = input.files.map((file) => renderFile(file));
+  const sections = redactSecretLines(input.files, []).map((file) => renderFile(file));
   return [
     "<question>",
     neutralisePromptFences(input.question.trim()),
@@ -417,7 +480,8 @@ export function buildDescribePrompt(input: DescribePromptInput): string {
     "</truncated>",
   ].join("\n");
 
-  const sections = input.files.map((file) => renderFile(file));
+  const files = redactSecretLines(input.files, []);
+  const sections = files.map((file) => renderFile(file));
   const omitted: string[] = [];
   let body = sections.join("\n\n");
   while (
@@ -425,7 +489,7 @@ export function buildDescribePrompt(input: DescribePromptInput): string {
     (header.length + body.length + tail.length) / CHARS_PER_TOKEN > PROMPT_TOKEN_BUDGET
   ) {
     sections.pop();
-    omitted.push(input.files[sections.length]?.path ?? "unknown");
+    omitted.push(files[sections.length]?.path ?? "unknown");
     body = sections.join("\n\n");
   }
   const omissionNote = omitted.length
@@ -639,20 +703,31 @@ export function renderFile(file: DiffFile): string {
     file.content === ""
       ? []
       : neutralisePromptFences(file.content).replace(/\n$/, "").split("\n");
+  const removedLines = file.removedLines ?? [];
   const header = `## File: ${neutralisePromptFences(file.path)} (${file.status}; +${file.additions}/-${file.deletions})${
     file.truncated ? ` [truncated: ${file.keptLines}/${file.totalLines} changed lines]` : ""
   }`;
-  if (allLines.length === 0) return `${header}\n(empty)`;
+  if (allLines.length === 0 && removedLines.length === 0) return `${header}\n(empty)`;
 
-  const selected = selectLines(allLines.length, file);
-  const width = String(Math.max(...selected.map(({ line }) => line))).length;
-  const rendered = selected.map(({ line, gap }) => {
-    if (gap) return "...";
-    const changed = file.ranges.some((range) => line >= range.start && line <= range.end);
-    return `${String(line).padStart(width, " ")} ${changed ? "+" : " "} ${allLines[line - 1] ?? ""}`;
-  });
-
-  return `${header}\n__new file lines (changed lines marked +)__\n${rendered.join("\n")}`;
+  const parts: string[] = [header];
+  if (allLines.length > 0) {
+    const selected = selectLines(allLines.length, file);
+    const width = String(Math.max(...selected.map(({ line }) => line))).length;
+    const rendered = selected.map(({ line, gap }) => {
+      if (gap) return "...";
+      const changed = file.ranges.some((range) => line >= range.start && line <= range.end);
+      return `${String(line).padStart(width, " ")} ${changed ? "+" : " "} ${allLines[line - 1] ?? ""}`;
+    });
+    parts.push("__new file lines (changed lines marked +)__", rendered.join("\n"));
+  }
+  if (removedLines.length > 0) {
+    const width = String(Math.max(...removedLines.map(({ line }) => line))).length;
+    const rendered = removedLines.map(
+      ({ line, text }) => `${String(line).padStart(width, " ")} - ${neutralisePromptFences(text)}`,
+    );
+    parts.push("__removed old-file lines (old line numbers, marked -)__", rendered.join("\n"));
+  }
+  return parts.join("\n");
 }
 
 function selectLines(

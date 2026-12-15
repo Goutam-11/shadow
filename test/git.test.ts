@@ -86,7 +86,11 @@ describe("readDiff", () => {
     expect(file?.truncated).toBe(true);
     expect(file?.keptLines).toBe(500);
     expect(file?.totalLines).toBeGreaterThan(500);
-    expect(file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0)).toBe(500);
+    const newKept = file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0);
+    // The one replaced base line shares the budget: 499 new-side + 1 removed.
+    expect(newKept).toBe(499);
+    expect(file?.removedLines).toHaveLength(1);
+    expect((newKept ?? 0) + (file?.removedLines?.length ?? 0)).toBe(500);
     expect(diff.truncated).toEqual([
       { path: "big.ts", keptLines: 500, totalLines: file?.totalLines ?? 0 },
     ]);
@@ -163,6 +167,160 @@ describe("readDiff", () => {
     commitAll(root);
 
     expect(() => readDiff({ cwd: root, baseRef: "origin/missing" })).toThrow(GitError);
+  });
+
+  test("records old-side removed lines for a deletion-only hunk", () => {
+    const root = makeRepo();
+    write(
+      root,
+      "src/app.ts",
+      [
+        "export function name(user: { name: string } | null): string {",
+        '  if (!user) return "unknown";',
+        "  return user.name;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    commitAll(root);
+
+    write(
+      root,
+      "src/app.ts",
+      [
+        "export function name(user: { name: string } | null): string {",
+        "  return user.name;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files.find((entry) => entry.path === "src/app.ts");
+
+    expect(file?.ranges).toEqual([]);
+    expect(file?.removedLines).toEqual([
+      {
+        line: 2,
+        text: '  if (!user) return "unknown";',
+        afterLine: 1,
+      },
+    ]);
+    expect(diff.truncated).toEqual([]);
+  });
+
+  test("records removed lines for a deleted file and caps them with the diff budget", () => {
+    const root = makeRepo();
+    const lines = Array.from({ length: 600 }, (_, index) => `line ${index + 1}`);
+    write(root, "src/gone.ts", `${lines.join("\n")}\n`);
+    commitAll(root);
+
+    rmSync(join(root, "src/gone.ts"));
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files.find((entry) => entry.path === "src/gone.ts");
+
+    expect(file?.status).toBe("deleted");
+    expect(file?.content).toBe("");
+    expect(file?.ranges).toEqual([]);
+    expect(file?.removedLines).toHaveLength(500);
+    expect(file?.removedLines?.[0]).toMatchObject({ line: 1, text: "line 1" });
+    expect(file?.removedLines?.[499]).toMatchObject({ line: 500, text: "line 500" });
+    expect(file?.truncated).toBe(true);
+    expect(diff.truncated).toEqual([{ path: "src/gone.ts", keptLines: 500, totalLines: 600 }]);
+  });
+
+  test("splits the changed-line budget between new-side and removed lines", () => {
+    const root = makeRepo();
+    const base = Array.from({ length: 200 }, (_, index) => `old ${index + 1}`);
+    write(root, "src/mixed.ts", `${base.join("\n")}\n`);
+    commitAll(root);
+
+    const head = Array.from({ length: 400 }, (_, index) => `new ${index + 1}`);
+    write(root, "src/mixed.ts", `${head.join("\n")}\n`);
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files.find((entry) => entry.path === "src/mixed.ts");
+
+    expect(file?.additions).toBe(400);
+    expect(file?.deletions).toBe(200);
+    expect(file?.keptLines).toBe(500);
+    expect(file?.totalLines).toBe(600);
+    expect(file?.truncated).toBe(true);
+    // 400 additions and 200 removals share the 500-line budget proportionally:
+    // 333 new-side + 167 removed, so the deletion is not starved out.
+    const newKept = file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0);
+    expect(newKept).toBe(333);
+    expect(file?.removedLines).toHaveLength(167);
+    expect((newKept ?? 0) + (file?.removedLines?.length ?? 0)).toBe(500);
+    expect(file?.removedLines?.[0]).toMatchObject({ line: 1, text: "old 1" });
+  });
+
+  test("keeps every removed line when additions dominate the budget", () => {
+    const root = makeRepo();
+    write(
+      root,
+      "src/rewrite.ts",
+      `${Array.from({ length: 5 }, (_, index) => `old ${index + 1}`).join("\n")}\n`,
+    );
+    commitAll(root);
+
+    write(
+      root,
+      "src/rewrite.ts",
+      `${Array.from({ length: 1000 }, (_, index) => `new ${index + 1}`).join("\n")}\n`,
+    );
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files.find((entry) => entry.path === "src/rewrite.ts");
+    const newKept = file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0);
+
+    expect(file?.additions).toBe(1000);
+    expect(file?.deletions).toBe(5);
+    expect(file?.keptLines).toBe(500);
+    expect(file?.truncated).toBe(true);
+    expect(file?.removedLines).toHaveLength(5);
+    expect(file?.removedLines?.[4]).toMatchObject({ line: 5, text: "old 5" });
+    expect(newKept).toBe(495);
+    expect((newKept ?? 0) + (file?.removedLines?.length ?? 0)).toBe(500);
+  });
+
+  test("spends most of a removal-heavy budget on removals and can empty newBudget", () => {
+    const root = makeRepo();
+    write(
+      root,
+      "src/replaced.ts",
+      `${Array.from({ length: 600 }, (_, index) => `old ${index + 1}`).join("\n")}\n`,
+    );
+    write(
+      root,
+      "src/shrunk.ts",
+      `${Array.from({ length: 1000 }, (_, index) => `old ${index + 1}`).join("\n")}\n`,
+    );
+    commitAll(root);
+
+    write(
+      root,
+      "src/replaced.ts",
+      `${Array.from({ length: 100 }, (_, index) => `new ${index + 1}`).join("\n")}\n`,
+    );
+    write(root, "src/shrunk.ts", "new 1\n");
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+
+    const replaced = diff.files.find((entry) => entry.path === "src/replaced.ts");
+    const replacedNew = replaced?.ranges.reduce(
+      (sum, range) => sum + (range.end - range.start + 1),
+      0,
+    );
+    expect(replaced?.removedLines).toHaveLength(429);
+    expect(replacedNew).toBe(71);
+    expect((replacedNew ?? 0) + (replaced?.removedLines?.length ?? 0)).toBe(500);
+
+    const shrunk = diff.files.find((entry) => entry.path === "src/shrunk.ts");
+    const shrunkNew = shrunk?.ranges.reduce(
+      (sum, range) => sum + (range.end - range.start + 1),
+      0,
+    );
+    expect(shrunk?.removedLines).toHaveLength(500);
+    expect(shrunkNew).toBe(0);
+    expect(shrunk?.truncated).toBe(true);
   });
 });
 

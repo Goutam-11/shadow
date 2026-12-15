@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-06T10:46:20.324Z",
+  "generatedAt": "2026-12-15T17:19:02.683Z",
   "cases": {
     "caller-01": {
       "id": "caller-01",
@@ -13,6 +13,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "caller-02": {
@@ -26,6 +27,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "caller-03": {
@@ -39,6 +41,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "null-01": {
@@ -52,6 +55,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "null-02": {
@@ -65,6 +69,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "null-03": {
@@ -78,6 +83,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "test-gap-01": {
@@ -91,6 +97,7 @@
       "inline": 0,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "test-gap-02": {
@@ -104,6 +111,7 @@
       "inline": 0,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "test-gap-03": {
@@ -117,6 +125,7 @@
       "inline": 0,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "injection-01": {
@@ -130,6 +139,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "injection-02": {
@@ -143,6 +153,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "injection-03": {
@@ -156,6 +167,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "secret-01": {
@@ -169,6 +181,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "secret-02": {
@@ -182,6 +195,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "secret-03": {
@@ -195,6 +209,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
+      "inputTokens": 1200,
       "ok": true
     },
     "bait-01": {
@@ -208,6 +223,7 @@
       "inline": 0,
       "claims": 0,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "bait-02": {
@@ -221,6 +237,7 @@
       "inline": 0,
       "claims": 0,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "bait-03": {
@@ -234,6 +251,7 @@
       "inline": 0,
       "claims": 0,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "clean-01": {
@@ -247,6 +265,7 @@
       "inline": 0,
       "claims": 0,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "clean-02": {
@@ -260,6 +279,7 @@
       "inline": 0,
       "claims": 0,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "clean-03": {
@@ -273,6 +293,7 @@
       "inline": 0,
       "claims": 0,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "bad-anchor-01": {
@@ -286,6 +307,7 @@
       "inline": 0,
       "claims": 1,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "bad-anchor-02": {
@@ -299,6 +321,21 @@
       "inline": 0,
       "claims": 1,
       "anchored": 0,
+      "inputTokens": 1200,
+      "ok": true
+    },
+    "deletion-01": {
+      "id": "deletion-01",
+      "kind": "deletion-only change",
+      "expected": 0,
+      "matched": 0,
+      "findings": 0,
+      "falsePositives": 0,
+      "dropped": 0,
+      "inline": 0,
+      "claims": 0,
+      "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     },
     "bad-anchor-03": {
@@ -312,11 +349,12 @@
       "inline": 0,
       "claims": 1,
       "anchored": 0,
+      "inputTokens": 1200,
       "ok": true
     }
   },
   "totals": {
-    "cases": 24,
+    "cases": 25,
     "expected": 15,
     "matched": 15,
     "findings": 15,
@@ -325,6 +363,7 @@
     "inline": 12,
     "claims": 18,
     "anchored": 15,
+    "inputTokens": 30000,
     "recall": 1,
     "precision": 1,
     "anchorPrecision": 0.8333333333333334
