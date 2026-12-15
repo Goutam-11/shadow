@@ -46,7 +46,7 @@ export interface MainOptions {
 
 interface PolicyBase {
   revision: string;
-  baseRef: string;
+  headRevision: string;
 }
 
 /**
@@ -62,12 +62,15 @@ export async function loadActionPolicy(options: LoadActionPolicyOptions): Promis
     ...(options.home === undefined ? {} : { home: options.home }),
   };
   if (base === undefined) {
+    // Only non-PR events reach here (an issue_comment on a plain issue, or an
+    // unsupported event that routeEvent skips). PR-bearing events must never
+    // fall back to the head checkout's config.
     return { config: loadConfig(configOptions).config, repoConfigChanged: false };
   }
 
   const configPath = ".review.yml";
   const baseText = readFileAtRevision(options.cwd, base.revision, configPath);
-  const headText = readFileAtRevision(options.cwd, "HEAD", configPath);
+  const headText = readFileAtRevision(options.cwd, base.headRevision, configPath);
   const config = loadConfig({
     ...configOptions,
     repoConfig: {
@@ -91,9 +94,11 @@ async function resolvePolicyBase(options: LoadActionPolicyOptions): Promise<Poli
   const root = asRecord(options.payload);
   if (root === undefined) return undefined;
 
-  if (options.eventName === "pull_request") {
+  if (options.eventName === "pull_request" || options.eventName === "pull_request_target") {
     const pr = asRecord(root.pull_request);
-    if (pr === undefined) return undefined;
+    if (pr === undefined) {
+      throw new Error("PR payload has no pull_request object; cannot load the base review policy");
+    }
     const base = asRecord(pr.base);
     const sha = stringField(base, "sha");
     const ref = stringField(base, "ref");
@@ -106,7 +111,8 @@ async function resolvePolicyBase(options: LoadActionPolicyOptions): Promise<Poli
         `PR base revision is not available in this checkout (base ${sha || ref}); fetch-depth 0 is required`,
       );
     }
-    return { revision, baseRef: ref };
+    const headSha = stringField(asRecord(pr.head), "sha");
+    return { revision, headRevision: headSha === "" ? "HEAD" : headSha };
   }
 
   if (options.eventName === "issue_comment") {
@@ -123,7 +129,9 @@ async function resolvePolicyBase(options: LoadActionPolicyOptions): Promise<Poli
       repo === "" ||
       options.client === undefined
     ) {
-      return undefined;
+      throw new Error(
+        "issue_comment on a PR is missing its number, repository or GitHub client; cannot load the base review policy",
+      );
     }
     const pr = await options.client.getPullRequest(owner, repo, number);
     const revision = pickRevision(options.cwd, pr.baseSha, pr.baseRef);
@@ -132,7 +140,7 @@ async function resolvePolicyBase(options: LoadActionPolicyOptions): Promise<Poli
         `PR base revision is not available in this checkout (base ${pr.baseSha || pr.baseRef}); fetch-depth 0 is required`,
       );
     }
-    return { revision, baseRef: pr.baseRef };
+    return { revision, headRevision: pr.headSha === "" ? "HEAD" : pr.headSha };
   }
 
   return undefined;

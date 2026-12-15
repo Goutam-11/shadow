@@ -291,6 +291,42 @@ describe("base-ref review policy — issue #43", () => {
     ).rejects.toThrow(/base revision is not available/);
   });
 
+  test("a PR event without a base field fails closed instead of using head config", async () => {
+    const fixture = policyFixture();
+    const payload = {
+      repository: { full_name: "Goutam-11/shadow" },
+      pull_request: {
+        number: 11,
+        head: { sha: fixture.headSha, ref: "main", repo: { full_name: "Goutam-11/shadow" } },
+      },
+    };
+    await expect(
+      loadActionPolicy({
+        cwd: fixture.root,
+        home: fixture.home,
+        eventName: "pull_request",
+        payload,
+      }),
+    ).rejects.toThrow(/no base sha or ref/);
+  });
+
+  test("an issue_comment on a plain issue is not a PR review and keeps working-tree config", async () => {
+    const fixture = policyFixture();
+    const policy = await loadActionPolicy({
+      cwd: fixture.root,
+      home: fixture.home,
+      eventName: "issue_comment",
+      payload: {
+        repository: { full_name: "Goutam-11/shadow" },
+        issue: { number: 11 },
+        comment: { body: "hello" },
+      },
+    });
+    expect(policy.baseRevision).toBeUndefined();
+    expect(policy.repoConfigChanged).toBe(false);
+    expect(policy.config.tools.gitleaks).toBe("off");
+  });
+
   test("the review prompt and report use the base policy for a secret PR", async () => {
     const fixture = policyFixture();
     const policy = await loadActionPolicy({
