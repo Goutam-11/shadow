@@ -365,13 +365,29 @@ function renderAnchoredHunk(finding: Finding, file: DiffFile): string {
   );
   const width = String(Math.max(last, ...removed.map((entry) => entry.line))).length;
   const lines: string[] = [];
+  const byAfter = new Map<number, typeof removed>();
+  const unanchored: typeof removed = [];
+  for (const entry of removed) {
+    if (entry.afterLine === undefined) {
+      unanchored.push(entry);
+      continue;
+    }
+    const bucket = byAfter.get(entry.afterLine) ?? [];
+    bucket.push(entry);
+    byAfter.set(entry.afterLine, bucket);
+  }
+  const emitRemoved = (entries: ReadonlyArray<(typeof removed)[number]>): void => {
+    for (const entry of entries) {
+      lines.push(`${String(entry.line).padStart(width, " ")} - ${neutralisePromptFences(entry.text)}`);
+    }
+  };
   for (let line = first; line <= last; line += 1) {
+    emitRemoved(byAfter.get(line - 1) ?? []);
     const anchored = line >= anchorStart && line <= finding.line;
     lines.push(`${String(line).padStart(width, " ")} ${anchored ? ">" : " "} ${content[line - 1] ?? ""}`);
   }
-  for (const entry of removed) {
-    lines.push(`${String(entry.line).padStart(width, " ")} - ${neutralisePromptFences(entry.text)}`);
-  }
+  emitRemoved(byAfter.get(last) ?? []);
+  emitRemoved(unanchored);
   return [
     `## File: ${neutralisePromptFences(file.path)} (${file.status})`,
     `<hunk candidate="${neutralisePromptFences(finding.id)}" lines="${first}-${last}" anchored="${anchorStart}-${finding.line}">`,

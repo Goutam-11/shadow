@@ -221,12 +221,6 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
     const cap = isUntracked ? UNTRACKED_CAP : TRACKED_CAP;
     const keptLines = Math.min(totalLines, cap);
     if (totalLines > cap) truncated.push({ path, keptLines, totalLines });
-    const cappedRanges = capRanges(ranges, keptLines);
-    const newChangedLines = cappedRanges.reduce(
-      (sum, range) => sum + (range.end - range.start + 1),
-      0,
-    );
-    const removedBudget = Math.max(0, keptLines - newChangedLines);
 
     files.push({
       path,
@@ -234,8 +228,11 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
       additions,
       deletions: stat.deletions,
       content,
-      ranges: cappedRanges,
-      removedLines: removedLines.slice(0, removedBudget),
+      // Cap each side by the D15 per-file budget; additions must not starve
+      // removals out of the prompt, and the global token budget trims if both
+      // sides are large.
+      ranges: capRanges(ranges, keptLines),
+      removedLines: removedLines.slice(0, keptLines),
       truncated: totalLines > cap,
       keptLines,
       totalLines,

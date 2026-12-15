@@ -224,6 +224,28 @@ describe("readDiff", () => {
     expect(file?.truncated).toBe(true);
     expect(diff.truncated).toEqual([{ path: "src/gone.ts", keptLines: 500, totalLines: 600 }]);
   });
+
+  test("caps new-side and removed lines independently for a mixed file over the budget", () => {
+    const root = makeRepo();
+    const base = Array.from({ length: 200 }, (_, index) => `old ${index + 1}`);
+    write(root, "src/mixed.ts", `${base.join("\n")}\n`);
+    commitAll(root);
+
+    const head = Array.from({ length: 400 }, (_, index) => `new ${index + 1}`);
+    write(root, "src/mixed.ts", `${head.join("\n")}\n`);
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files.find((entry) => entry.path === "src/mixed.ts");
+
+    expect(file?.additions).toBe(400);
+    expect(file?.deletions).toBe(200);
+    expect(file?.keptLines).toBe(500);
+    expect(file?.totalLines).toBe(600);
+    expect(file?.truncated).toBe(true);
+    // Additions are capped without starving the removals out of the prompt.
+    expect(file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0)).toBe(400);
+    expect(file?.removedLines).toHaveLength(200);
+    expect(file?.removedLines?.[0]).toMatchObject({ line: 1, text: "old 1" });
+  });
 });
 
 describe("readFileAtRevision", () => {

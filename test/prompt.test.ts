@@ -693,5 +693,8 @@ describe("prompt", () => {
     expect(prompt).toContain(" 3 - removed auth check");
     expect(prompt).not.toContain("far away removed line");
     expect(prompt).not.toContain(" 3 > ");
+    // Removals sit at their anchor position, not after the whole slice.
+    expect(prompt.indexOf("removed auth check")).toBeGreaterThan(prompt.indexOf(" 5 > line 5"));
+    expect(prompt.indexOf("removed auth check")).toBeLessThan(prompt.indexOf(" 6   line 6"));
   });
 });
