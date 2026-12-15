@@ -71,16 +71,17 @@ export async function loadActionPolicy(options: LoadActionPolicyOptions): Promis
   const configPath = ".review.yml";
   const baseText = readFileAtRevision(options.cwd, base.revision, configPath);
   // The head comparison only feeds a note. If the head revision is absent or
-  // not fetched, do not substitute HEAD and do not fail the review: report no
-  // change rather than compare against the wrong tree.
+  // not fetched, do not substitute HEAD and do not fail the review: skip the
+  // comparison rather than compare against the wrong tree.
+  const headRevision = base.headRevision;
   let headAvailable = false;
   let headText: string | undefined;
   if (
-    base.headRevision !== undefined &&
-    readCommit(options.cwd, base.headRevision) !== undefined
+    headRevision !== undefined &&
+    readCommit(options.cwd, headRevision) !== undefined
   ) {
     headAvailable = true;
-    headText = readFileAtRevision(options.cwd, base.headRevision, configPath);
+    headText = readFileAtRevision(options.cwd, headRevision, configPath);
   }
   const config = loadConfig({
     ...configOptions,
@@ -92,7 +93,9 @@ export async function loadActionPolicy(options: LoadActionPolicyOptions): Promis
   const repoConfigChanged = headAvailable && baseText !== headText;
   const note = repoConfigChanged
     ? `PR changes .review.yml; this review used the base revision (${base.revision.slice(0, 7)}) policy, not the PR's config changes`
-    : undefined;
+    : headRevision !== undefined && !headAvailable
+      ? `PR head ${headRevision.slice(0, 7)} is not in this checkout; .review.yml changes could not be compared against the base revision`
+      : undefined;
   return {
     config,
     baseRevision: base.revision,

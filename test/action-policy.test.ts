@@ -327,7 +327,7 @@ describe("base-ref review policy — issue #43", () => {
     expect(policy.config.tools.gitleaks).toBe("off");
   });
 
-  test("a missing head sha or an unfetched head sha loads base policy without a note", async () => {
+  test("a missing head sha loads base policy without a note; an unfetched head sha warns", async () => {
     const fixture = policyFixture();
     const withoutHead = structuredClone(fixture.payload) as {
       pull_request: { head: { sha?: string } };
@@ -358,7 +358,8 @@ describe("base-ref review policy — issue #43", () => {
     expect(absent.config.review.instructions).toContain("Base policy");
     expect(absent.config.tools.gitleaks).toBe("on");
     expect(absent.repoConfigChanged).toBe(false);
-    expect(absent.note).toBeUndefined();
+    expect(absent.note).toContain("could not be compared against the base revision");
+    expect(absent.note).toContain("eeeeeee");
   });
 
   test("the review prompt and report use the base policy for a secret PR", async () => {
