@@ -86,7 +86,11 @@ describe("readDiff", () => {
     expect(file?.truncated).toBe(true);
     expect(file?.keptLines).toBe(500);
     expect(file?.totalLines).toBeGreaterThan(500);
-    expect(file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0)).toBe(500);
+    const newKept = file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0);
+    // The one replaced base line shares the budget: 499 new-side + 1 removed.
+    expect(newKept).toBe(499);
+    expect(file?.removedLines).toHaveLength(1);
+    expect((newKept ?? 0) + (file?.removedLines?.length ?? 0)).toBe(500);
     expect(diff.truncated).toEqual([
       { path: "big.ts", keptLines: 500, totalLines: file?.totalLines ?? 0 },
     ]);
@@ -225,7 +229,7 @@ describe("readDiff", () => {
     expect(diff.truncated).toEqual([{ path: "src/gone.ts", keptLines: 500, totalLines: 600 }]);
   });
 
-  test("caps new-side and removed lines independently for a mixed file over the budget", () => {
+  test("splits the changed-line budget between new-side and removed lines", () => {
     const root = makeRepo();
     const base = Array.from({ length: 200 }, (_, index) => `old ${index + 1}`);
     write(root, "src/mixed.ts", `${base.join("\n")}\n`);
@@ -241,9 +245,12 @@ describe("readDiff", () => {
     expect(file?.keptLines).toBe(500);
     expect(file?.totalLines).toBe(600);
     expect(file?.truncated).toBe(true);
-    // Additions are capped without starving the removals out of the prompt.
-    expect(file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0)).toBe(400);
-    expect(file?.removedLines).toHaveLength(200);
+    // 400 additions and 200 removals share the 500-line budget proportionally:
+    // 333 new-side + 167 removed, so the deletion is not starved out.
+    const newKept = file?.ranges.reduce((sum, range) => sum + (range.end - range.start + 1), 0);
+    expect(newKept).toBe(333);
+    expect(file?.removedLines).toHaveLength(167);
+    expect((newKept ?? 0) + (file?.removedLines?.length ?? 0)).toBe(500);
     expect(file?.removedLines?.[0]).toMatchObject({ line: 1, text: "old 1" });
   });
 });
