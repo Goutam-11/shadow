@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import type { ModelRequest } from "../src/model.ts";
@@ -9,7 +9,9 @@ import { commitAll, git, makeRepo } from "./helpers/repo.ts";
 /**
  * Issue #42 end-to-end: the prompt handed to the model must not contain a
  * gitleaks-matched secret, while the gitleaks finding still reaches the
- * report. Uses the real gitleaks binary when it is installed; no network.
+ * report. A small executable stands in for gitleaks so the test is
+ * deterministic and never skipped; the real binary is covered by
+ * test/tools-integration.test.ts.
  */
 
 const roots: string[] = [];
@@ -24,16 +26,26 @@ function write(root: string, path: string, content: string): void {
   writeFileSync(absolute, content);
 }
 
-function findGitleaks(): string | undefined {
-  const repoRoot = join(import.meta.dir, "..");
-  const local = join(repoRoot, ".shadow", "tools", "gitleaks");
-  if (existsSync(local)) return local;
-  return Bun.which("gitleaks") ?? undefined;
-}
+// Built at runtime so no literal token-shaped value exists in the repository.
+const fakeToken = ["ghp", "123456789012345678901234567890123456"].join("_");
 
-const gitleaksPath = findGitleaks();
-const gitleaksTest = gitleaksPath === undefined ? test.skip : test;
-const fakeToken = "ghp_123456789012345678901234567890123456";
+/** Emits the same JSON shape and pinned version the real gitleaks runner expects. */
+function fakeGitleaks(root: string): string {
+  const path = join(root, "fake-gitleaks.sh");
+  writeFileSync(
+    path,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "--version" ]; then echo "8.30.1"; exit 0; fi',
+      "cat <<'JSON'",
+      '[{"File":"src/config.ts","StartLine":2,"RuleID":"github-pat","Description":"GitHub Personal Access Token"}]',
+      "JSON",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return path;
+}
 
 function secretFixture(): { root: string; home: string } {
   const root = makeRepo();
@@ -102,8 +114,7 @@ function capturedModel(): Captured {
 }
 
 describe("prompt hygiene — issue #42", () => {
-  gitleaksTest("the model prompt never contains the secret; the finding survives", async () => {
-    if (gitleaksPath === undefined) return;
+  test("the model prompt never contains the secret; the finding survives", async () => {
     const { root, home } = secretFixture();
     const captured = capturedModel();
 
@@ -112,7 +123,7 @@ describe("prompt hygiene — issue #42", () => {
       config: configFor(root, home),
       modelClient: captured.client,
       format: "json",
-      toolPaths: { gitleaks: gitleaksPath },
+      toolPaths: { gitleaks: fakeGitleaks(root) },
     });
 
     const prompt = captured.prompts[0]?.user ?? "";
@@ -135,8 +146,7 @@ describe("prompt hygiene — issue #42", () => {
     expect(review.report.diff.filesSkipped).toContainEqual({ path: ".env", reason: "env" });
   });
 
-  gitleaksTest("suppressing the gitleaks finding does not re-expose the secret", async () => {
-    if (gitleaksPath === undefined) return;
+  test("suppressing the gitleaks finding does not re-expose the secret", async () => {
     const { root, home } = secretFixture();
     const captured = capturedModel();
 
@@ -145,7 +155,7 @@ describe("prompt hygiene — issue #42", () => {
       config: configFor(root, home),
       modelClient: captured.client,
       format: "json",
-      toolPaths: { gitleaks: gitleaksPath },
+      toolPaths: { gitleaks: fakeGitleaks(root) },
       suppress: ["gitleaks/github-pat"],
     });
 
