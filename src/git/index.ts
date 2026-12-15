@@ -229,13 +229,16 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
     let newBudget = keptLines;
     let removedBudget = keptLines;
     if (newTotal + removedTotal > keptLines && newTotal > 0 && removedTotal > 0) {
-      // Split the shared D15 budget proportionally, reserving at least one
-      // removed line so additions cannot starve deletions out of the prompt.
+      // Split the shared D15 budget proportionally, but reserve a floor of up
+      // to a quarter of the budget for removals so a large addition cannot
+      // starve a dropped guard or check out of the prompt.
+      const removedFloor = Math.min(removedTotal, Math.floor(keptLines / 4));
+      const proportional = Math.ceil((keptLines * removedTotal) / (newTotal + removedTotal));
       removedBudget = Math.min(
         removedTotal,
-        Math.max(1, Math.ceil((keptLines * removedTotal) / (newTotal + removedTotal))),
+        Math.max(1, removedFloor, proportional),
+        keptLines,
       );
-      removedBudget = Math.min(removedBudget, keptLines);
       newBudget = Math.max(0, keptLines - removedBudget);
     }
 
