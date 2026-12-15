@@ -50,22 +50,32 @@ export function attemptedTools(outcomes: readonly ToolOutcome[]): ToolOutcome[] 
  * comment's line.
  */
 function carriedFinding(prior: PriorFindingContext): Finding {
-  const line =
+  const anchor =
     typeof prior.line === "number" && Number.isInteger(prior.line) && prior.line >= 1
       ? prior.line
-      : 1;
+      : undefined;
   return {
     id: prior.id,
     rule: prior.rule ?? "prior",
     severity: prior.severity,
     category: prior.category ?? "bug",
     path: prior.path,
-    line,
+    // A null/unknown prior anchor is a placeholder for the gate and the risk
+    // note; it is not a claim that the finding sits on line 1. Check
+    // annotations skip this placeholder.
+    line: anchor ?? 1,
     side: "RIGHT",
     title: prior.title,
-    body: "Still open from a previous review: this delta does not change the finding's anchor line, so it was not re-reviewed.",
-    evidence: "carried from a prior review (anchor unchanged)",
+    body:
+      anchor === undefined
+        ? "Still open from a previous review: the prior comment's anchor line is no longer available, so the finding was not re-reviewed."
+        : "Still open from a previous review: this delta does not change the finding's anchor line, so it was not re-reviewed.",
+    evidence:
+      anchor === undefined
+        ? "carried from a prior review (anchor unavailable)"
+        : "carried from a prior review (anchor unchanged)",
     confidence: "high",
+    carried: anchor === undefined ? "anchor-unknown" : "anchor-unchanged",
   };
 }
 
@@ -88,6 +98,17 @@ function carryOpenFindings(input: {
   const carried: Finding[] = [];
   for (const prior of input.priorFindings) {
     if (currentIds.has(prior.id)) continue;
+    // The model can re-report the same issue with a fresh id (a changed rule
+    // or title slug). Treat a same-path, same-title finding as a re-report
+    // instead of carrying a second copy of it.
+    const title = prior.title.trim().toLowerCase();
+    if (
+      input.findings.some(
+        (finding) => finding.path === prior.path && finding.title.trim().toLowerCase() === title,
+      )
+    ) {
+      continue;
+    }
     const file = byPath.get(prior.path);
     if (file?.status === "deleted") continue;
     const anchor = prior.line;
@@ -106,11 +127,16 @@ function carryOpenFindings(input: {
 }
 
 function carriedRiskNotes(findings: readonly Finding[]): string[] {
-  return findings.map(
-    (finding) =>
+  return findings.map((finding) => {
+    const location =
+      finding.carried === "anchor-unknown"
+        ? `${finding.path} (anchor unknown)`
+        : `${finding.path}:${finding.line}`;
+    return (
       `still open from a prior review (anchor unchanged): ${finding.severity} ` +
-      `${finding.path}:${finding.line} "${finding.title}"`,
-  );
+      `${location} "${finding.title}"`
+    );
+  });
 }
 
 function withCarriedOneLine(base: string, carried: readonly Finding[]): string {

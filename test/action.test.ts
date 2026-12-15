@@ -212,7 +212,7 @@ function issueComment(id: number, body: string): IssueComment {
 function reviewComment(input: {
   id: number;
   path: string;
-  line: number;
+  line: number | null;
   body: string;
 }): ReviewComment {
   return {
@@ -1116,6 +1116,48 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     expect(fake.checkRuns[0]?.conclusion).toBe("failure");
     expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: 1 blocker");
     expect(fake.issueComments[0]?.body).toContain("1 blocker");
+  });
+
+  test("an outdated prior comment with no anchor gates without a line-1 annotation", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+
+    writeFileSync(
+      join(repo.root, "src/bake.ts"),
+      `${readFileSync(join(repo.root, "src/bake.ts"), "utf8")}\n// unrelated push\n`,
+    );
+    const pushSha = commitAll(repo.root, "unrelated push");
+    const pushedPr: PullRequestInfo = { ...pr, headSha: pushSha };
+
+    const fake = new FakeGitHub({
+      pr: pushedPr,
+      files: changedFiles(),
+      issueComments: [
+        issueComment(50, `<!-- shadow:review v1 sha=${repo.headSha} -->\n## shadow review — 1 blocker`),
+      ],
+      reviewComments: [
+        reviewComment({
+          id: 501,
+          path: "src/install.ts",
+          line: null,
+          body: priorBody("deadbeef", "blocker", "Manifest is written after bake() reads it"),
+        }),
+      ],
+    });
+
+    const result = await runFixture({
+      repo,
+      pr: pushedPr,
+      fake,
+      model: recordedClient(modelBody([])),
+    });
+
+    expect(result.code).toBe(0);
+    expect(fake.checkRuns[0]?.conclusion).toBe("failure");
+    expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: 1 blocker");
+    expect(fake.annotationCounts()).toEqual([]);
+    expect(fake.issueComments[0]?.body).toContain("src/install.ts (anchor unknown)");
   });
 
   test("an existence-check error does not fail the completed review", async () => {
