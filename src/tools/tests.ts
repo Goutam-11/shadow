@@ -8,9 +8,9 @@ import type { ExecResult, TestEvidence, TestStatus } from "./types.ts";
 /**
  * Test-execution evidence (P3). Tests are repository code, so this runner is
  * the one tool that executes the reviewed tree. It is opt-in (`tools.tests:
- * auto`, or `SHADOW_TESTS=auto` from the review workflow), bounded to five
- * minutes, and every failure mode is a note: a test failure is evidence, a
- * crash is a note, and neither fails the review by itself.
+ * auto` in `.review.yml`, or an explicit `SHADOW_TESTS` env override), bounded
+ * to five minutes, and every failure mode is a note: a test failure is
+ * evidence, a crash is a note, and neither fails the review by itself.
  */
 
 export const TEST_TIMEOUT_MS = 5 * 60 * 1000;

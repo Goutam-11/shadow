@@ -38,7 +38,7 @@ function configFor(root: string) {
   return config;
 }
 
-/** The ambient env must not decide these tests; CI sets SHADOW_TESTS=auto. */
+/** The ambient env must not decide these tests; only an explicit override may. */
 function cleanEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   delete env.SHADOW_TESTS;
@@ -132,7 +132,7 @@ describe("test-execution evidence", () => {
     expect(existsSync(join(root, "should-not-exist.txt"))).toBe(false);
   });
 
-  test("SHADOW_TESTS=auto turns tests on for CI even when the config is off", () => {
+  test("an explicit SHADOW_TESTS=auto overrides tools.tests: off", () => {
     const root = scratch();
     packageJson(root);
     const config = configFor(root);

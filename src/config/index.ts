@@ -146,7 +146,7 @@ const DEFAULT_CONFIG: ShadowConfig = {
     mypy: "auto",
     semgrep: "on",
     gitleaks: "on",
-    // Local runs stay fast and side-effect free; CI opts in with SHADOW_TESTS=auto.
+    // Local runs stay fast and side-effect free; a repo opts in with tools.tests: auto.
     tests: "off",
     osv: "auto",
   },

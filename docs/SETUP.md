@@ -65,9 +65,15 @@ Three details that decide whether it works:
   post comments or create the check.
 - **Both triggers are required** for the full feature set: `pull_request` for
   the automatic review, `issue_comment` for `@shadow review|describe|ask`.
-- **Pin a ref.** `@v1` is the moving major tag: it currently points at
+- **Pin a ref.** `@v1` is the moving major tag: it currently resolves to
   `v1.0.0` and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
-  advertise. Pin `v1.0.0` or a commit SHA if you want an exact, immutable ref.
+  advertise. The call resolves your ref to a commit per run: the workflow
+  checks out shadow with `job.workflow_repository` at `job.workflow_sha` and
+  logs `resolved shadow source: Goutam-11/shadow@<sha>`. The caller's PR ref or
+  default branch never selects shadow's source, so the source is the pinned
+  workflow's commit, not something in your repo. Pin `v1.0.0` or a commit SHA
+  if you want an exact, immutable ref; with `@v1`, a later tag move changes the
+  source on the next run.
 
 `secrets: inherit` forwards `OPENCODE_API_KEY`, `SHADOW_APP_ID` and
 `SHADOW_APP_PRIVATE_KEY` when the caller defines them. Explicitly passing only
@@ -99,6 +105,7 @@ tools:
   eslint: auto
   semgrep: true
   gitleaks: true
+  tests: auto       # off by default; opt in to run tests
   osv: auto
 budget:
   maxRequestsPerHour: 40
@@ -123,6 +130,57 @@ feedback:
 
 An invalid `.review.yml` fails the run with exit 2 and names the key.
 
+### Test execution: precedence
+
+Test execution is **off by default** (`tools.tests: off`). The reusable
+workflow does not set `SHADOW_TESTS`; opt in in your `.review.yml`:
+
+| Setting | Effect |
+| --- | --- |
+| `tools.tests: off` (default) | no test run; the walkthrough notes `tests: skipped — disabled by tools.tests` |
+| `tools.tests: auto` | run `bun test` when `package.json` exists, `pytest -q` for a Python manifest; skips with a note when no manifest or runner is found |
+| `tools.testCommand: <command>` | run your own command instead of detection |
+| `SHADOW_TESTS` in the environment | explicit override (`auto`, `off`, or `on`) for a local or custom run; the reusable workflow leaves it unset |
+
+Precedence is: an explicitly set `SHADOW_TESTS` environment variable overrides
+`.review.yml`. In the reusable workflow the variable is unset, so
+`.review.yml` wins and `tools.tests: off` means off. shadow's own
+`.review.yml` opts in with `tools.tests: auto`. Tests run last in the target
+checkout with a five-minute cap; a failing suite is evidence in the walkthrough,
+not a failed review. Auto detection runs `bun test` for any `package.json`, so
+an npm/pnpm/yarn project whose test runner differs should set
+`tools.testCommand`.
+
+### Tool installs and target dependencies
+
+The workflow installs pinned tools into `$RUNNER_TEMP` and puts them on `PATH`
+before shadow runs: ruff 0.17.6, mypy 2.4.1, semgrep 1.188.0, gitleaks 8.30.1,
+osv-scanner 2.7.1, eslint 10.16.0, biome 2.6.10 and typescript 5.9.3. The
+target repo's own dependencies do not replace those pins.
+
+`tsc` resolves in this order: a `SHADOW_TSC` environment path, then the target
+checkout's `node_modules/.bin/tsc`, then `tsc` on `PATH`. The workflow sets
+`SHADOW_TSC` to the pinned `typescript@5.9.3` binary, so an npm/pnpm/yarn
+TypeScript target gets a real `tsc` run even without its own TypeScript
+install. Locally the target's `node_modules/.bin/tsc` is tried first.
+
+The workflow installs target dependencies from the first lockfile it finds at
+the repository root, in this order:
+
+| Lockfile | Command | Requirement |
+| --- | --- | --- |
+| `bun.lock`, `bun.lockb` | `bun install --frozen-lockfile` | Bun (installed by the workflow) |
+| `package-lock.json` | `npm ci --no-audit --no-fund` | npm (on the Ubuntu runner) |
+| `pnpm-lock.yaml` | `pnpm install --frozen-lockfile` | pnpm on `PATH`; not installed by the workflow |
+| `yarn.lock` | `yarn install --frozen-lockfile` (Yarn 1) or `--immutable` (Yarn 2+) | Yarn on `PATH`; not installed by the workflow |
+
+If `package.json` has none of those lockfiles, or the matching package manager
+is not on the runner, the install step emits a GitHub Actions warning and the
+review continues without target dependencies. This is not silent: the warning
+is in the job log, and `tsc` still runs from the pinned tool path though module
+resolution can fail. The walkthrough's tool notes then show any tool that could
+not run.
+
 ## 4. What a run looks like
 
 ```mermaid
@@ -132,7 +190,7 @@ sequenceDiagram
   participant S as shadow source
   GH->>W: pull_request opened/synchronize
   W->>W: guard: fork PR? draft? [skip shadow]?
-  W->>S: checkout shadow source at the pinned ref
+  W->>S: checkout shadow at job.workflow_sha (the ref you pinned)
   W->>W: git diff, tools (tsc/eslint/ruff/semgrep/gitleaks/osv)
   W->>S: prompt (diff + tool evidence + optional repo context)
   S-->>W: validated findings
@@ -160,9 +218,17 @@ sequenceDiagram
   the guard is still phase-5 work, so today the operator watches the allowance. A
   verified review spends two requests, so `review.verify: candidates` halves the
   number of reviews the allowance supports.
-- **Test execution is opt-in and off by default** (`tools.tests`), and OSV only
-  runs when the workflow installed the pinned binary — `review.yml` does, a
-  local machine may not.
+- **Test execution is opt-in and off by default** (`tools.tests` in
+  `.review.yml`); the reusable workflow does not set `SHADOW_TESTS`, so a
+  consumer's `off` stays off. Enable it with `tools.tests: auto`; set
+  `tools.testCommand` when the default `bun test`/`pytest` detection is not
+  right. OSV only runs when the workflow installed the pinned binary —
+  `review.yml` does, a local machine may not.
+- **The workflow installs Bun and npm tooling, not pnpm or Yarn.**
+  `pnpm-lock.yaml` and `yarn.lock` targets install only when that manager is
+  already on the runner; otherwise the job logs a warning and continues with no
+  target dependencies. A `package.json` with none of the five supported
+  lockfiles is reported the same way.
 - **No sandbox.** Tests and linters run in the runner against the PR's own code.
 
 ## 6. Local use in another repo
@@ -197,12 +263,25 @@ review agree about the same code.
 | `osv: skipped — not installed` | the binary is absent; a local run has no install step | use `review.yml` in CI, or install the pinned `osv-scanner` 2.7.1 |
 | `findings must be an array` in the failure comment | model formatting failure, not a code bug | rerun the failed workflow |
 | No review on a fork PR | the guard blocks fork PRs | expected; review same-repo PRs only |
+| `shadow source is missing at .shadow-src/src/action.ts` and a failed job | an external caller could not resolve/checkout the workflow source; the run step fails closed | do not bypass it; check the `uses:` ref and rerun. Target code is never run with the review token |
+| `resolved shadow source: Goutam-11/shadow@<sha>` in the job log | expected | `<sha>` is the called workflow's commit, not the caller's ref; compare it with `git rev-parse 'v1^{}'` for `@v1` |
+| warning: `pnpm is not on the runner` or `yarn is not on the runner` | the target lockfile needs a manager the workflow does not install | install that manager in a prior caller step, or use a supported lockfile |
+| warning: `package.json has no supported lockfile` | no `bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock` at the root | add a supported lockfile, or install dependencies in your own workflow step before calling shadow |
+| `tsc: skipped — version mismatch` | a `tsc` on `PATH` is not the pinned 5.9.3 | the workflow sets `SHADOW_TSC` to the pinned binary; locally set `SHADOW_TSC` or install typescript 5.9.3 |
 
 ## What is not verified
 
-The reusable-workflow path is written from `.github/workflows/review.yml` and
-its documented `workflow_call` contract, but it has not been exercised from a
-second repository yet. PLAN §9's phase-5 criterion ("reusable workflow callable
-from another repo in ≤ 15 lines") therefore remains open; the first repo to
-call it is the proof. The self-hosted path (this repo's own PRs) is the one
-covered by CI today.
+The reusable-workflow path has a deterministic contract test
+(`test/workflow-contract.test.ts`): it parses both workflow YAMLs and checks
+that the source checkout uses `job.workflow_repository`/`job.workflow_sha`, the
+run step fails closed instead of executing target code for external callers,
+`SHADOW_TESTS` is not set, the pinned `typescript@5.9.3` install is present,
+and each supported lockfile selects its package manager. It has still not been
+exercised from a second repository: creating and pushing a scratch repo needs
+the owner's approval. PLAN §9's phase-5 criterion ("reusable workflow callable
+from another repo in ≤ 15 lines") therefore remains open until the first
+external caller runs. That run's log should show
+`resolved shadow source: Goutam-11/shadow@<sha>` with `<sha>` equal to the
+pinned ref's commit (`git rev-parse 'v1^{}'` for `@v1`), and the PR should get
+the walkthrough comment and the `shadow` check. The self-hosted path (this
+repo's own PRs) remains covered by CI today.
