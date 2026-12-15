@@ -46,7 +46,7 @@ export interface MainOptions {
 
 interface PolicyBase {
   revision: string;
-  headRevision: string;
+  headRevision?: string;
 }
 
 /**
@@ -70,7 +70,18 @@ export async function loadActionPolicy(options: LoadActionPolicyOptions): Promis
 
   const configPath = ".review.yml";
   const baseText = readFileAtRevision(options.cwd, base.revision, configPath);
-  const headText = readFileAtRevision(options.cwd, base.headRevision, configPath);
+  // The head comparison only feeds a note. If the head revision is absent or
+  // not fetched, do not substitute HEAD and do not fail the review: report no
+  // change rather than compare against the wrong tree.
+  let headAvailable = false;
+  let headText: string | undefined;
+  if (
+    base.headRevision !== undefined &&
+    readCommit(options.cwd, base.headRevision) !== undefined
+  ) {
+    headAvailable = true;
+    headText = readFileAtRevision(options.cwd, base.headRevision, configPath);
+  }
   const config = loadConfig({
     ...configOptions,
     repoConfig: {
@@ -78,7 +89,7 @@ export async function loadActionPolicy(options: LoadActionPolicyOptions): Promis
       content: baseText,
     },
   }).config;
-  const repoConfigChanged = baseText !== headText;
+  const repoConfigChanged = headAvailable && baseText !== headText;
   const note = repoConfigChanged
     ? `PR changes .review.yml; this review used the base revision (${base.revision.slice(0, 7)}) policy, not the PR's config changes`
     : undefined;
@@ -112,7 +123,10 @@ async function resolvePolicyBase(options: LoadActionPolicyOptions): Promise<Poli
       );
     }
     const headSha = stringField(asRecord(pr.head), "sha");
-    return { revision, headRevision: headSha === "" ? "HEAD" : headSha };
+    return {
+      revision,
+      ...(headSha === "" ? {} : { headRevision: headSha }),
+    };
   }
 
   if (options.eventName === "issue_comment") {
@@ -140,7 +154,10 @@ async function resolvePolicyBase(options: LoadActionPolicyOptions): Promise<Poli
         `PR base revision is not available in this checkout (base ${pr.baseSha || pr.baseRef}); fetch-depth 0 is required`,
       );
     }
-    return { revision, headRevision: pr.headSha === "" ? "HEAD" : pr.headSha };
+    return {
+      revision,
+      ...(pr.headSha === "" ? {} : { headRevision: pr.headSha }),
+    };
   }
 
   return undefined;

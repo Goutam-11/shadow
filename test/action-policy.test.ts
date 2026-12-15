@@ -327,6 +327,40 @@ describe("base-ref review policy — issue #43", () => {
     expect(policy.config.tools.gitleaks).toBe("off");
   });
 
+  test("a missing head sha or an unfetched head sha loads base policy without a note", async () => {
+    const fixture = policyFixture();
+    const withoutHead = structuredClone(fixture.payload) as {
+      pull_request: { head: { sha?: string } };
+    };
+    delete withoutHead.pull_request.head.sha;
+
+    const missing = await loadActionPolicy({
+      cwd: fixture.root,
+      home: fixture.home,
+      eventName: "pull_request",
+      payload: withoutHead,
+    });
+    expect(missing.config.review.instructions).toContain("Base policy");
+    expect(missing.config.tools.gitleaks).toBe("on");
+    expect(missing.repoConfigChanged).toBe(false);
+    expect(missing.note).toBeUndefined();
+
+    const unfetched = structuredClone(fixture.payload) as {
+      pull_request: { head: { sha?: string } };
+    };
+    unfetched.pull_request.head.sha = "e".repeat(40);
+    const absent = await loadActionPolicy({
+      cwd: fixture.root,
+      home: fixture.home,
+      eventName: "pull_request",
+      payload: unfetched,
+    });
+    expect(absent.config.review.instructions).toContain("Base policy");
+    expect(absent.config.tools.gitleaks).toBe("on");
+    expect(absent.repoConfigChanged).toBe(false);
+    expect(absent.note).toBeUndefined();
+  });
+
   test("the review prompt and report use the base policy for a secret PR", async () => {
     const fixture = policyFixture();
     const policy = await loadActionPolicy({
