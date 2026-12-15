@@ -94,6 +94,18 @@ export interface LoadedConfig {
 export interface LoadConfigOptions {
   cwd?: string;
   home?: string;
+  /**
+   * Explicit repo-layer `.review.yml` content (e.g. read from a git revision
+   * by the GitHub action). When present the working-tree file is not read;
+   * `content: undefined` means that revision has no `.review.yml`.
+   */
+  repoConfig?: RepoConfigOverride;
+}
+
+export interface RepoConfigOverride {
+  /** Label used in validation errors and `files.repo.path`. */
+  path: string;
+  content: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -174,10 +186,13 @@ interface ParsedFile {
 export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
   const cwd = options.cwd ?? process.cwd();
   const home = options.home ?? (process.env.HOME || homedir());
-  const repoPath = join(cwd, ".review.yml");
+  const repoPath = options.repoConfig?.path ?? join(cwd, ".review.yml");
   const userPath = join(home, ".config", "shadow", "config.yml");
 
-  const repoFile = readConfigFile(repoPath);
+  const repoFile =
+    options.repoConfig === undefined
+      ? readConfigFile(repoPath)
+      : parseConfigText(options.repoConfig.content, repoPath);
   const userFile = readConfigFile(userPath);
   const repoValues = validateConfig(repoFile.value, repoPath);
   const userValues = validateConfig(userFile.value, userPath);
@@ -249,7 +264,11 @@ function readConfigFile(path: string): ParsedFile {
   } catch (error) {
     throw new ConfigError(`cannot read ${path}: ${errorMessage(error)}`);
   }
+  return parseConfigText(text, path);
+}
 
+function parseConfigText(text: string | undefined, path: string): ParsedFile {
+  if (text === undefined) return { found: false, value: undefined };
   if (!BUN_YAML) {
     throw new ConfigError("Bun.YAML is unavailable; shadow requires Bun >= 1.3.0");
   }

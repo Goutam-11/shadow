@@ -354,6 +354,18 @@ re-raises one cannot get it posted. Validation is strict: `path` and `reason`
 are required non-empty strings, `rule` is an optional non-empty string, `sha`
 is optional 7–40 hex characters, unknown keys and malformed entries exit 2.
 
+**Policy source in CI (issue #43).** In the GitHub action the repo layer of
+`.review.yml` (instructions, tool toggles, rules, feedback, `allowEnv`) is read
+from the PR's base revision — its base SHA, falling back to
+`origin/<baseRef>` when resolving locally — not from the PR head checkout. The
+user layer still comes from `~/.config/shadow/config.yml`; D25 layering is
+unchanged, only which revision supplies the repo layer in CI is pinned. Local
+CLI commands keep loading the working-tree `.review.yml`. When the head
+`.review.yml` differs from the base revision, the walkthrough records a note
+(`PR changes .review.yml ...`); the changed config is still reviewed like the
+rest of the diff. `readFileAtRevision` in `src/git/` is the read path, and
+`loadConfig({ repoConfig })` accepts the base text.
+
 ## 5. Core flows
 
 **F1 — PR opened or synchronised (`pull_request`, action `opened|synchronize|reopened`)**

@@ -73,6 +73,7 @@ export async function runReview(
       target: { mode: "pr", owner, repo, number },
       priorFindings: prior,
       prIntent: { title: pr.title, body: pr.body },
+      ...(input.policyNote === undefined ? {} : { policyNote: input.policyNote }),
       ...(priorWalkthrough === undefined ? {} : { priorWalkthrough }),
     });
 

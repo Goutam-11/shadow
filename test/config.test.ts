@@ -279,6 +279,31 @@ describe("loadConfig", () => {
     );
   });
 
+  test("repoConfig overrides the working-tree repo layer (base-ref policy)", () => {
+    const env = scratch();
+    repoFile(env, "review:\n  instructions: working tree policy\n");
+
+    const loaded = loadConfig({
+      cwd: env.cwd,
+      home: env.home,
+      repoConfig: {
+        path: ".review.yml (base)",
+        content: "review:\n  instructions: base policy\n",
+      },
+    });
+    expect(loaded.config.review.instructions).toBe("base policy");
+    expect(loaded.files.repo).toEqual({ path: ".review.yml (base)", found: true });
+    expect(sourceOf(loaded, ["review", "instructions"])).toBe("repo");
+
+    const missing = loadConfig({
+      cwd: env.cwd,
+      home: env.home,
+      repoConfig: { path: ".review.yml (base)", content: undefined },
+    });
+    expect(missing.config.review.instructions).toBe("");
+    expect(missing.files.repo.found).toBe(false);
+  });
+
   test("budget.maxInlineComments must be a number", () => {
     const env = scratch();
     repoFile(env, "budget:\n  maxInlineComments: many\n");

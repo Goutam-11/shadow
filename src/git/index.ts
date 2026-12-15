@@ -394,6 +394,24 @@ export function readRepoFile(
 }
 
 /**
+ * Read a repo-relative file as text at `revision` (a commit-ish), without
+ * touching the working tree. Returns `undefined` when the path does not exist
+ * at that revision; an unknown revision is an error so callers do not
+ * silently fall back to the head checkout. Read-only: `git show` only.
+ */
+export function readFileAtRevision(
+  cwd: string,
+  revision: string,
+  path: string,
+): string | undefined {
+  if (!isRepoRelativePath(path)) return undefined;
+  const commit = readCommit(cwd, revision);
+  if (commit === undefined) throw new GitError(`unknown revision: ${revision}`);
+  const buffer = revisionFile(cwd, commit, path);
+  return buffer?.toString("utf8");
+}
+
+/**
  * The D15 skip classifier, exported so context retrieval applies exactly the
  * same lockfile/generated/vendor/ignore rules as the diff.
  */

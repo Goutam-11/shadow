@@ -43,6 +43,10 @@ function formatThousands(value: number): string {
 
 export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLocalResult> {
   const format = options.format ?? "md";
+  const policyRisks =
+    options.policyNote === undefined || options.policyNote.trim() === ""
+      ? []
+      : [options.policyNote.trim()];
   const diff = readDiff({
     cwd: options.cwd,
     ...(options.baseRef === undefined ? {} : { baseRef: options.baseRef }),
@@ -81,7 +85,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       oneLine: diff.skipped.length > 0 ? "Nothing reviewable." : "No changes to review.",
       walkthroughFiles: [],
       diagram: diagramFor([], [], diff.skipped.length),
-      risks: tools.notes,
+      risks: [...policyRisks, ...tools.notes],
       testsRan,
       ...(options.target === undefined ? {} : { pr: options.target }),
     });
@@ -188,7 +192,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     }
   }
 
-  const risks = [...parsed.walkthrough.risks, ...tools.notes];
+  const risks = [...policyRisks, ...parsed.walkthrough.risks, ...tools.notes];
   if (verification !== undefined) {
     risks.push(
       `verifier: ${verification.candidates} candidate(s) checked — ${verification.confirmed} confirmed, ` +
