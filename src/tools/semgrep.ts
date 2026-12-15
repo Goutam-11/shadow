@@ -39,6 +39,10 @@ export function runSemgrep(ctx: ToolContext): void {
     skip("semgrep", "no local rule config; network rules disabled");
     return;
   }
+  // review.yml copies shadow's .semgrep.yml into a consumer checkout with no
+  // local rules and marks that origin here; target rule files win over it.
+  const shadowRules =
+    (ctx.env ?? process.env).SHADOW_SEMGREP_FALLBACK === "true" && ruleConfig === ".semgrep.yml";
   const targets = files.filter((file) => file.status !== "deleted").map((file) => file.path);
   if (targets.length === 0) {
     skip("semgrep", "no files changed");
@@ -111,5 +115,10 @@ export function runSemgrep(ctx: ToolContext): void {
       count += 1;
     }
   }
-  record({ name: "semgrep", status: "ok", detail: `${count} finding(s)`, findings: count });
+  record({
+    name: "semgrep",
+    status: "ok",
+    detail: `${count} finding(s)${shadowRules ? "; using shadow's rules (no target config)" : ""}`,
+    findings: count,
+  });
 }

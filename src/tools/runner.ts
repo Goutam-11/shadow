@@ -3,7 +3,16 @@ import { join } from "node:path";
 import type { Finding } from "../report.ts";
 import type { ToolContext } from "./context.ts";
 import { execute, pinnedFailure } from "./shared.ts";
-import type { ExecResult, RunToolsOptions, ToolName, ToolOutcome, ToolsResult } from "./types.ts";
+import {
+  MAX_TOOL_FINDINGS_PER_TOOL,
+  MAX_TOOL_FINDINGS_TOTAL,
+  type ExecResult,
+  type RunToolsOptions,
+  type ToolName,
+  type ToolOutcome,
+  type ToolOutcomeName,
+  type ToolsResult,
+} from "./types.ts";
 import { runTsc } from "./tsc.ts";
 import { runEslint } from "./eslint.ts";
 import { runBiome } from "./biome.ts";
@@ -24,6 +33,11 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   const findings: Finding[] = [];
   const outcomes: ToolOutcome[] = [];
   const notes: string[] = [];
+  const acceptedByTool = new Map<ToolName, number>();
+  const overflowByTool = new Map<ToolOutcomeName, number>();
+  const duplicatesByTool = new Map<ToolOutcomeName, number>();
+  const seenKeys = new Set<string>();
+  let activeTool: ToolName = "tsc";
 
   const runCommand = (command: string, args: readonly string[], timeout = timeoutMs): ExecResult =>
     execute(command, args, cwd, timeout, env);
@@ -35,7 +49,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
    * A tool finding only exists when it anchors inside the reviewed diff. The
    * outcome count must use accepted findings, not raw tool matches: otherwise
    * the prompt says "1 finding" for a match the report cannot show, and the
-   * model invents an anchor for it.
+   * model invents an anchor for it. Accepted evidence is bounded per tool and
+   * overall (issue #47); the same rule/path/line from any tool is one finding.
    */
   const accept = (finding: Finding): boolean => {
     const file = files.find((candidate) => candidate.path === finding.path);
@@ -43,13 +58,36 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     if (!file.ranges.some((range) => finding.line >= range.start && finding.line <= range.end)) {
       return false;
     }
+    const key = `${finding.rule}\u0000${finding.path}\u0000${finding.line}`;
+    if (seenKeys.has(key)) {
+      duplicatesByTool.set(activeTool, (duplicatesByTool.get(activeTool) ?? 0) + 1);
+      return false;
+    }
+    const accepted = acceptedByTool.get(activeTool) ?? 0;
+    if (accepted >= MAX_TOOL_FINDINGS_PER_TOOL || findings.length >= MAX_TOOL_FINDINGS_TOTAL) {
+      overflowByTool.set(activeTool, (overflowByTool.get(activeTool) ?? 0) + 1);
+      return false;
+    }
+    seenKeys.add(key);
+    acceptedByTool.set(activeTool, accepted + 1);
     findings.push(finding);
     return true;
   };
 
   const record = (outcome: ToolOutcome): void => {
-    outcomes.push(outcome);
-    notes.push(`${outcome.name}: ${outcome.status} — ${outcome.detail}`);
+    const over = overflowByTool.get(outcome.name) ?? 0;
+    const duplicates = duplicatesByTool.get(outcome.name) ?? 0;
+    const detail = [
+      outcome.detail,
+      ...(over > 0 ? [`${over} over cap`] : []),
+      ...(duplicates > 0
+        ? [`${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped`]
+        : []),
+    ].join("; ");
+    outcomes.push({ ...outcome, detail });
+    notes.push(`${outcome.name}: ${outcome.status} — ${detail}`);
+    overflowByTool.delete(outcome.name);
+    duplicatesByTool.delete(outcome.name);
   };
 
   const skip = (name: ToolName, detail: string): void => {
@@ -89,13 +127,21 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     fail,
   };
 
+  activeTool = "tsc";
   runTsc(ctx);
+  activeTool = "eslint";
   runEslint(ctx);
+  activeTool = "biome";
   runBiome(ctx);
+  activeTool = "ruff";
   runRuff(ctx);
+  activeTool = "mypy";
   runMypy(ctx);
+  activeTool = "semgrep";
   runSemgrep(ctx);
+  activeTool = "gitleaks";
   runGitleaks(ctx);
+  activeTool = "osv";
   runOsv(ctx);
   // Tests execute the reviewed tree, so they run last and never change findings.
   const tests = runTests(ctx);

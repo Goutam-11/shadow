@@ -199,15 +199,30 @@ describe("local semgrep rules", () => {
     write(root, "src/sinks.py", pyProbe);
     write(root, "home/.keep", "");
 
-    const result = runTools({
-      cwd: root,
-      files: [diffFile("src/sinks.tsx", tsxProbe), diffFile("src/sinks.py", pyProbe)],
-      config: loadConfig({ cwd: root, home: join(root, "home") }).config,
-      env: { ...process.env, HOME: join(root, "home") },
-      paths: { semgrep },
-    });
+    // Run each probe file separately so every rule stays inside the per-tool
+    // finding cap (20); the combined probe has more than 20 matches.
+    const config = loadConfig({ cwd: root, home: join(root, "home") }).config;
+    const results = [
+      { path: "src/sinks.tsx", content: tsxProbe },
+      { path: "src/sinks.py", content: pyProbe },
+    ].map(({ path, content }) =>
+      runTools({
+        cwd: root,
+        files: [diffFile(path, content)],
+        config,
+        env: { ...process.env, HOME: join(root, "home") },
+        paths: { semgrep },
+      }),
+    );
+    for (const result of results) {
+      expect(result.outcomes.find((item) => item.name === "semgrep")?.detail).not.toContain(
+        "over cap",
+      );
+    }
 
-    const findings = result.findings.filter((item) => item.rule.startsWith("semgrep/"));
+    const findings = results.flatMap((result) =>
+      result.findings.filter((item) => item.rule.startsWith("semgrep/")),
+    );
     const found = new Set(findings.map((item) => item.rule.replace(/^semgrep\//, "")));
     for (const id of NEW_RULES) {
       expect(found.has(id)).toBe(true);
