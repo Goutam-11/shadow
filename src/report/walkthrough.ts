@@ -124,9 +124,19 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
   if (rendered.length <= MAX_WALKTHROUGH_CHARS) return rendered;
   const count = report.findings.length;
   const suffix = `\n\n_walkthrough truncated; ${count} finding${count === 1 ? "" : "s"} on the check._`;
-  const limit = Math.max(0, MAX_WALKTHROUGH_CHARS - suffix.length);
+  // Leave room for closing a cut-off code fence or <details> block so the
+  // truncated comment is still well-formed markdown.
+  const limit = Math.max(0, MAX_WALKTHROUGH_CHARS - suffix.length - 128);
   const cut = rendered.lastIndexOf("\n", limit);
-  return `${rendered.slice(0, cut > 0 ? cut : limit).trimEnd()}${suffix}`;
+  const body = rendered.slice(0, cut > 0 ? cut : limit).trimEnd();
+  const fenceCount = (body.match(/^```/gm) ?? []).length;
+  const openDetails = (body.match(/<details>/g) ?? []).length;
+  const closeDetails = (body.match(/<\/details>/g) ?? []).length;
+  const closers = [
+    ...(fenceCount % 2 === 1 ? ["```"] : []),
+    ...Array.from({ length: Math.max(0, openDetails - closeDetails) }, () => "</details>"),
+  ];
+  return `${body}${closers.length > 0 ? `\n${closers.join("\n")}` : ""}${suffix}`;
 }
 
 function deltaLine(delta: WalkthroughDelta): string {

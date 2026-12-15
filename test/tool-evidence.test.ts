@@ -417,6 +417,10 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
     expect(body.length).toBeLessThanOrEqual(MAX_WALKTHROUGH_CHARS);
     expect(body.startsWith("<!-- shadow:review v1 sha=abc -->")).toBe(true);
     expect(body).toContain("walkthrough truncated; 300 findings on the check");
+    expect((body.match(/^```/gm) ?? []).length % 2).toBe(0);
+    expect((body.match(/<details>/g) ?? []).length).toBe(
+      (body.match(/<\/details>/g) ?? []).length,
+    );
   });
 });
 
