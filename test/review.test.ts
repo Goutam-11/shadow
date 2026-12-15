@@ -307,8 +307,10 @@ describe("delta carry-forward and anchor evidence (issue #44)", () => {
       expect(carried?.body).toContain("anchor line is no longer available");
       expect(review.report.summary.counts.blocker).toBe(1);
       expect(
-        review.report.walkthrough.risks.some((risk) =>
-          risk.includes("src/untouched.ts (anchor unknown)"),
+        review.report.walkthrough.risks.some(
+          (risk) =>
+            risk.includes("from a prior review (anchor unknown)") &&
+            risk.includes("src/untouched.ts (anchor unknown)"),
         ),
       ).toBe(true);
       expect(review.report.walkthrough.risks.some((risk) => risk.includes("src/untouched.ts:1"))).toBe(
@@ -319,7 +321,7 @@ describe("delta carry-forward and anchor evidence (issue #44)", () => {
     }
   });
 
-  test("a re-reported finding with a fresh id is not carried as a duplicate", async () => {
+  test("a same-title finding at a different line does not suppress the carried prior finding", async () => {
     const fixture = deltaFixture();
     try {
       const reReported = {
@@ -347,10 +349,15 @@ describe("delta carry-forward and anchor evidence (issue #44)", () => {
       const sameTitle = review.report.findings.filter(
         (finding) => finding.path === "src/install.ts" && finding.title === prior.title,
       );
-      expect(sameTitle).toHaveLength(1);
-      expect(sameTitle[0]?.rule).toBe("logic/re-reported");
-      expect(sameTitle[0]?.carried).toBeUndefined();
-      expect(review.report.summary.counts.blocker).toBe(1);
+      // Two different issues on different lines can share a title: the
+      // current finding at line 42 does not suppress the carried prior
+      // finding at line 45.
+      expect(sameTitle).toHaveLength(2);
+      expect(sameTitle.some((finding) => finding.id === prior.id && finding.carried === "anchor-unchanged")).toBe(
+        true,
+      );
+      expect(sameTitle.some((finding) => finding.rule === "logic/re-reported")).toBe(true);
+      expect(review.report.summary.counts.blocker).toBe(2);
     } finally {
       fixture.cleanup();
     }

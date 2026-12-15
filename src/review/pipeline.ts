@@ -98,17 +98,6 @@ function carryOpenFindings(input: {
   const carried: Finding[] = [];
   for (const prior of input.priorFindings) {
     if (currentIds.has(prior.id)) continue;
-    // The model can re-report the same issue with a fresh id (a changed rule
-    // or title slug). Treat a same-path, same-title finding as a re-report
-    // instead of carrying a second copy of it.
-    const title = prior.title.trim().toLowerCase();
-    if (
-      input.findings.some(
-        (finding) => finding.path === prior.path && finding.title.trim().toLowerCase() === title,
-      )
-    ) {
-      continue;
-    }
     const file = byPath.get(prior.path);
     if (file?.status === "deleted") continue;
     const anchor = prior.line;
@@ -128,12 +117,13 @@ function carryOpenFindings(input: {
 
 function carriedRiskNotes(findings: readonly Finding[]): string[] {
   return findings.map((finding) => {
+    const anchor = finding.carried === "anchor-unknown" ? "anchor unknown" : "anchor unchanged";
     const location =
       finding.carried === "anchor-unknown"
         ? `${finding.path} (anchor unknown)`
         : `${finding.path}:${finding.line}`;
     return (
-      `still open from a prior review (anchor unchanged): ${finding.severity} ` +
+      `still open from a prior review (${anchor}): ${finding.severity} ` +
       `${location} "${finding.title}"`
     );
   });
