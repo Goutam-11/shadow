@@ -55,6 +55,13 @@ export interface Finding {
   evidence: string;
   suggestion?: { startLine: number; line: number; replacement: string };
   confidence: Confidence;
+  /**
+   * Present when a delta carried this unchanged prior finding into the report
+   * (D13/F2). `anchor-unknown` means the prior comment no longer maps to a line
+   * in the current file; `line` is then a placeholder and must not be used as
+   * an annotation anchor.
+   */
+  carried?: "anchor-unchanged" | "anchor-unknown";
 }
 
 export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored" | "env";

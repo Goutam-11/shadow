@@ -17,7 +17,6 @@ export interface PostLocalReviewInput {
   branch?: string;
   /** Already-resolved PR (the `shadow pr <n>` path). */
   pr?: PullRequestInfo;
-  changedPaths: readonly string[];
   /** Tool outcomes from the local review; a crashed tool must fail the check. */
   diagnostics: ReviewDiagnostics;
   log?: Logger;
@@ -71,7 +70,7 @@ export async function postLocalReview(input: PostLocalReviewInput): Promise<Acti
     existingIssueComments: issueComments,
     reviewComments,
     priorFindings: parsePriorFindings(reviewComments),
-    changedPaths: input.changedPaths,
+    changedRanges: input.diagnostics.changedRanges,
     log,
   });
   const decision = decideConclusion({

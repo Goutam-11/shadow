@@ -72,7 +72,11 @@ export async function loadAnnotations(
     files.filter((file) => file.status !== "removed").map((file) => file.path),
   );
   return report.findings
-    .filter((finding) => headPaths.has(finding.path))
+    // A carried finding whose prior comment no longer maps to a line has only
+    // a placeholder line; do not put a misleading annotation on line 1.
+    .filter(
+      (finding) => finding.carried !== "anchor-unknown" && headPaths.has(finding.path),
+    )
     .map((finding) => {
       const level =
         finding.severity === "blocker" || finding.severity === "major"

@@ -67,7 +67,6 @@ export async function runReview(args: readonly string[], options: CliOptions): P
       report: result.report,
       remote,
       branch,
-      changedPaths: result.diagnostics.changedPaths,
       diagnostics: result.diagnostics,
       log: (line) => console.error(line),
     });

@@ -22,7 +22,7 @@ Visual direction of the product surfaces is out of scope: the surfaces are a Git
 | D10 | Severity and gate | 4 levels (`blocker`/`major`/`minor`/`nit`); check fails only on `blocker`; a status is posted on every run including crashes |
 | D11 | State | Stateless — marker comment + reviewed SHA; dedupe by finding hash |
 | D12 | Tools in v1 | eslint/biome + tsc (JS/TS), ruff + mypy (Python) where manifests exist; semgrep + gitleaks everywhere; `osv-scanner` over changed manifests/lockfiles when installed (skipped with a note otherwise) |
-| D13 | Re-review | Delta since last reviewed SHA; vanished findings get a `fixed in <sha>` reply |
+| D13 | Re-review | Delta since last reviewed SHA; prior findings whose anchor line is unchanged stay open and keep gating; a vanished finding gets a `fixed in <sha>` reply only when its anchor line is inside a changed range of the delta |
 | D14 | Triggers | Auto on `pull_request` opened/synchronize + `@shadow review\|describe\|ask` in a PR comment |
 | D15 | Diff budget | Skip generated/lock/vendor/binary, cap 500 changed lines per file, report every skip |
 | D16 | Skills shipped | `shadow-review`, `shadow-describe`, `shadow-pr` — three `SKILL.md` files |
@@ -377,7 +377,7 @@ rest of the diff. `readFileAtRevision` in `src/git/` is the read path, and
 5. `tools.ts` runs the enabled tools with 90 s timeouts; a crashed tool becomes a note, never a failed review.
 6. `prompt.ts` assembles system + walkthrough + evidence + diff; `model.ts` posts to `/v1/chat/completions` with an 8 k output cap.
 7. Validate: parse JSON (or extract the first fenced block), check schema, drop findings whose line is outside the changed hunks, keep up to 20 findings for the walkthrough digest and inline candidates.
-8. Dedupe against existing shadow comments by `id`; absent old ids whose file still exists get `fixed in <sha>` replies.
+8. Dedupe against existing shadow comments by `id`. On a delta, old ids whose anchor line is unchanged stay open and are carried into the report/check summary; absent old ids whose anchor line changed and whose file still exists get `fixed in <sha>` replies (F2).
 9. Upsert the walkthrough (PATCH the marker comment, else create it), then `POST /pulls/{n}/reviews` with `event: COMMENT` and the inline findings that pass the noise cap (§6).
 10. `POST /check-runs` named `shadow`, conclusion `success` unless a `blocker` exists, annotations = findings; fallback to `POST /statuses/{sha}` if `checks: write` is unavailable.
 11. On any stage error after one retry: failure comment + failed check (D27).
@@ -385,6 +385,8 @@ rest of the diff. `readFileAtRevision` in `src/git/` is the read path, and
 **F2 — delta re-review**
 
 Marker `<!-- shadow:review v1 sha=<headSha> -->` is the store. On the next push, the previous comment yields `lastSha`; the diff is `lastSha..headSha`, and the walkthrough is edited in place with `reviewed N new commits since <short sha>`. The previous walkthrough is also fed back as untrusted context so the assessment is reconciled with the delta, not replaced by it. Cost stays proportional to the fix, not the PR.
+
+Prior findings are not assumed fixed just because the delta ran. The prior inline comment's anchor line is compared with the per-path changed ranges in the delta: a finding whose anchor line is outside those ranges (including a finding in a file the delta did not touch) is carried into the report summary and the check gate, keeping a blocker red until its anchor changes or `.review.yml` `feedback:` dismisses it. Carried findings carry `carried: anchor-unchanged` (or `anchor-unknown` when the prior comment no longer maps to a line; its placeholder line is never used as a check annotation). Only a true delta review, and only a prior finding whose anchor line falls inside a changed range, can receive a `fixed in <sha>` reply; a touched file with an unchanged anchor neither gets the reply nor clears the finding. Full and force-push reviews never claim a finding fixed.
 
 **F3 — comment command (`issue_comment`, `created`)**
 
@@ -453,7 +455,7 @@ minimal   none of the above, with a test run
 
 `testsRan` is true only for a completed test-runner outcome, never a skip or a crash. When `tools.tests` (P3, #23) is absent the band treats tests as unrun, so a clean diff without test evidence lands in `low`, not `minimal`.
 
-**Dedupe key**: `id = sha1(path + ':' + rule + ':' + lower(trim(title))).slice(0, 8)`, embedded in each comment as `<!-- shadow:f=<id> -->`. `line` is deliberately not part of the id: an inline anchor shifts after every push, but the finding should stay the same through dedupe and delta re-reviews.
+**Dedupe key**: `id = sha1(path + ':' + rule + ':' + lower(trim(title))).slice(0, 8)`, embedded in each comment as `<!-- shadow:f=<id> -->`. `line` is deliberately not part of the id: an inline anchor shifts after every push, but the finding should stay the same through dedupe and delta re-reviews. The anchor line is the gate for a delta: unchanged anchors are carried forward (D13, F2), and only a changed anchor can produce a `fixed in <sha>` reply.
 
 **Token budget**
 
@@ -632,6 +634,15 @@ next: shadow fix --from .shadow/report.json --dry-run
 | M9 | Auto-approve | Never. The bot can pass a check; it cannot approve a PR |
 
 ## Amendments
+
+- **D13 — delta carry-forward and anchor-based fixed replies (#44).**
+  The row now reads: prior findings whose anchor line is unchanged in a delta stay
+  open and keep gating; a vanished finding gets `fixed in <sha>` only when its
+  anchor line is inside a changed range of the delta. Reason: the old path-only
+  check let an unrelated push clear a still-open blocker and claimed a fix when
+  another part of the same file changed. An unchanged prior finding is now
+  carried into the report/check summary, and only a delta with anchor evidence
+  can mark a finding fixed.
 
 - **D24 — phase 5, `feat(ci): post as the shadow GitHub App and cap inline noise`.**
   The row now reads: GitHub App `shadow-sama[bot]` (slug `shadow-sama-bot`) when `SHADOW_APP_ID` +

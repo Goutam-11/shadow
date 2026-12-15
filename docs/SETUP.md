@@ -202,8 +202,10 @@ sequenceDiagram
   review is never silent: a failure comment is posted and the check fails.
 - Inline comments are capped at `budget.maxInlineComments` (default 5); the rest
   stay in the collapsed walkthrough but still annotate the check.
-- Re-reviews after a push are delta-only: the same comment is edited and
-  vanished findings get `fixed in <sha>`.
+- Re-reviews after a push are delta-only: the same comment is edited. A prior
+  finding whose anchor line is unchanged stays open and keeps the check
+  failing; vanished findings get `fixed in <sha>` only when the delta changed
+  that anchor line.
 - `@shadow review`, `@shadow describe`, `@shadow ask` work from a PR comment
   when the author is `OWNER`, `MEMBER` or `COLLABORATOR`.
 

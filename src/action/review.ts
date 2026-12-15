@@ -72,6 +72,7 @@ export async function runReview(
       format: "json",
       target: { mode: "pr", owner, repo, number },
       priorFindings: prior,
+      deltaReview: delta.kind === "delta",
       prIntent: { title: pr.title, body: pr.body },
       ...(input.policyNote === undefined ? {} : { policyNote: input.policyNote }),
       ...(priorWalkthrough === undefined ? {} : { priorWalkthrough }),
@@ -87,8 +88,9 @@ export async function runReview(
     // PR's real base ref.
     review.report.target.baseRef = pr.baseRef;
 
-    // Every changed file was skipped: nothing reviewable, no comment (PLAN §7).
-    if (review.report.diff.filesReviewed === 0) {
+    // Every changed file was skipped and nothing carried forward from a prior
+    // review: nothing reviewable, no comment (PLAN §7).
+    if (review.report.diff.filesReviewed === 0 && review.report.findings.length === 0) {
       await updateFailureComment({
         client,
         owner,
@@ -121,7 +123,7 @@ export async function runReview(
       existingIssueComments: issueComments,
       reviewComments,
       priorFindings: prior,
-      changedPaths: review.diagnostics.changedPaths,
+      changedRanges: review.diagnostics.changedRanges,
       log,
     });
 
