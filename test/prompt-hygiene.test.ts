@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import type { ModelRequest } from "../src/model.ts";
@@ -9,9 +9,10 @@ import { commitAll, git, makeRepo } from "./helpers/repo.ts";
 /**
  * Issue #42 end-to-end: the prompt handed to the model must not contain a
  * gitleaks-matched secret, while the gitleaks finding still reaches the
- * report. A small executable stands in for gitleaks so the test is
- * deterministic and never skipped; the real binary is covered by
- * test/tools-integration.test.ts.
+ * report. A small executable stands in for gitleaks so the core tests are
+ * deterministic and never skipped; a real-gitleaks case is opt-in and skips
+ * when the binary is absent (the runner itself is covered by
+ * test/tools-integration.test.ts).
  */
 
 const roots: string[] = [];
@@ -28,6 +29,16 @@ function write(root: string, path: string, content: string): void {
 
 // Built at runtime so no literal token-shaped value exists in the repository.
 const fakeToken = ["ghp", "123456789012345678901234567890123456"].join("_");
+
+function findGitleaks(): string | undefined {
+  const repoRoot = join(import.meta.dir, "..");
+  const local = join(repoRoot, ".shadow", "tools", "gitleaks");
+  if (existsSync(local)) return local;
+  return Bun.which("gitleaks") ?? undefined;
+}
+
+const realGitleaks = findGitleaks();
+const realGitleaksTest = realGitleaks === undefined ? test.skip : test;
 
 /** Emits the same JSON shape and pinned version the real gitleaks runner expects. */
 function fakeGitleaks(root: string): string {
@@ -165,5 +176,28 @@ describe("prompt hygiene — issue #42", () => {
     expect(review.report.findings.some((finding) => finding.rule === "gitleaks/github-pat")).toBe(
       false,
     );
+  });
+
+  realGitleaksTest("real gitleaks emits the same finding and the prompt stays redacted", async () => {
+    if (realGitleaks === undefined) return;
+    const { root, home } = secretFixture();
+    const captured = capturedModel();
+
+    const review = await reviewLocal({
+      cwd: root,
+      config: configFor(root, home),
+      modelClient: captured.client,
+      format: "json",
+      toolPaths: { gitleaks: realGitleaks },
+    });
+
+    const prompt = captured.prompts[0]?.user ?? "";
+    expect(prompt).not.toContain(fakeToken);
+    expect(prompt).toContain("[REDACTED:gitleaks/github-pat]");
+    const finding = review.report.findings.find(
+      (candidate) => candidate.rule === "gitleaks/github-pat",
+    );
+    expect(finding?.path).toBe("src/config.ts");
+    expect(finding?.line).toBe(2);
   });
 });
