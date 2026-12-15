@@ -58,7 +58,7 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     if (!file.ranges.some((range) => finding.line >= range.start && finding.line <= range.end)) {
       return false;
     }
-    const key = `${finding.rule}\u0000${finding.path}\u0000${finding.line}`;
+    const key = `${finding.rule}\u0000${finding.path}\u0000${finding.line}\u0000${finding.side}`;
     if (seenKeys.has(key)) {
       duplicatesByTool.set(activeTool, (duplicatesByTool.get(activeTool) ?? 0) + 1);
       return false;

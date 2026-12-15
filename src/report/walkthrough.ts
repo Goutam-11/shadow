@@ -4,6 +4,7 @@ import type { ReviewReport, WalkthroughDelta, WalkthroughExtras } from "./types.
 
 /** Keep a noisy tool run from pushing the walkthrough past GitHub's 65,536-char limit. */
 export const MAX_WALKTHROUGH_FINDINGS = 50;
+export const MAX_WALKTHROUGH_CHARS = 60_000;
 
 /**
  * The walkthrough comment. Unlike the CLI's markdown, findings stay out of the
@@ -119,7 +120,13 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
   }
 
   lines.push("<sub>Reply `@shadow review` to re-run.</sub>");
-  return lines.join("\n").trimEnd();
+  const rendered = lines.join("\n").trimEnd();
+  if (rendered.length <= MAX_WALKTHROUGH_CHARS) return rendered;
+  const suffix =
+    "\n\n_walkthrough truncated to stay under GitHub's 65,536-character comment limit; see the check annotations._";
+  const limit = Math.max(0, MAX_WALKTHROUGH_CHARS - suffix.length);
+  const cut = rendered.lastIndexOf("\n", limit);
+  return `${rendered.slice(0, cut > 0 ? cut : limit).trimEnd()}${suffix}`;
 }
 
 function deltaLine(delta: WalkthroughDelta): string {

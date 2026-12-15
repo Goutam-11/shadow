@@ -10,6 +10,7 @@ import type { PullRequestInfo } from "../src/github.ts";
 import type { ModelClient } from "../src/model.ts";
 import { buildUserPrompt, buildVerifyPrompt, MAX_PROMPT_TOOL_FINDINGS } from "../src/prompt.ts";
 import {
+  MAX_WALKTHROUGH_CHARS,
   MAX_WALKTHROUGH_FINDINGS,
   renderWalkthrough,
   type Finding,
@@ -302,6 +303,47 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
       `${300 - MAX_WALKTHROUGH_FINDINGS} more inline failures; see the check annotations.`,
     );
     expect(body).not.toContain("Finding 299");
+  });
+
+  test("the hard walkthrough cap also covers file tables, assessment, risks and warnings", () => {
+    const findings = syntheticFindings(300);
+    const report: ReviewReport = {
+      version: 1,
+      tool: { name: "shadow", version: "1.0.0" },
+      target: { mode: "local", headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
+      generatedAt: new Date().toISOString(),
+      model: null,
+      diff: { filesReviewed: 300, filesSkipped: [], truncated: [] },
+      summary: {
+        verdict: "comment",
+        oneLine: "Lots of findings.",
+        effort: 5,
+        risk: "moderate",
+        counts: { blocker: 0, major: 0, minor: 300, nit: 0 },
+      },
+      walkthrough: {
+        files: Array.from({ length: 300 }, (_, index) => ({
+          path: `src/file-${index}.ts`,
+          purpose: "TypeScript source",
+          risk: "medium" as const,
+        })),
+        diagram: "flowchart LR\n  A --> B",
+        risks: Array.from({ length: 120 }, (_, index) => `risk ${index} ${"r".repeat(120)}`),
+        assessment: Array.from({ length: 8 }, (_, index) => `Correctness: ${"a".repeat(400)}`),
+      },
+      findings,
+    };
+    const body = renderWalkthrough(report, {
+      marker: "<!-- shadow:review v1 sha=abc -->",
+      extraFindings: findings,
+      inlineFailures: findings.map((finding) => ({ ...finding, body: "x".repeat(500) })),
+      warnings: Array.from({ length: 120 }, (_, index) => `warning ${index} ${"w".repeat(120)}`),
+    });
+
+    expect(body.length).toBeLessThan(65_536);
+    expect(body.length).toBeLessThanOrEqual(MAX_WALKTHROUGH_CHARS);
+    expect(body.startsWith("<!-- shadow:review v1 sha=abc -->")).toBe(true);
+    expect(body).toContain("walkthrough truncated to stay under GitHub's 65,536-character comment limit");
   });
 });
 
