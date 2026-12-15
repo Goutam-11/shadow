@@ -50,6 +50,7 @@ export async function askLocal(options: AskOptions): Promise<AskResult> {
     cwd: options.cwd,
     ...(options.baseRef === undefined ? {} : { baseRef: options.baseRef }),
     ignore: options.config.review.ignore,
+    allowEnv: options.config.review.allowEnv,
   });
   const prompt = buildAskPrompt({
     question: options.question,
@@ -93,6 +94,7 @@ export async function describeLocal(options: DescribeOptions): Promise<DescribeR
     ...(options.baseRef === undefined ? {} : { baseRef: options.baseRef }),
     ...(options.staged === undefined ? {} : { staged: options.staged }),
     ignore: options.config.review.ignore,
+    allowEnv: options.config.review.allowEnv,
   });
   const changedPaths = diff.files.map((file) => file.path);
 

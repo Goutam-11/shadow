@@ -57,7 +57,7 @@ export interface Finding {
   confidence: Confidence;
 }
 
-export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored";
+export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored" | "env";
 
 export interface ReviewReport {
   version: 1;

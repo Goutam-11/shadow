@@ -261,6 +261,24 @@ describe("loadConfig", () => {
     );
   });
 
+  test("review.allowEnv defaults to false and must be a boolean", () => {
+    const env = scratch();
+    const loaded = loadConfig({ cwd: env.cwd, home: env.home });
+    expect(loaded.config.review.allowEnv).toBe(false);
+    expect(sourceOf(loaded, ["review", "allowEnv"])).toBe("default");
+
+    repoFile(env, "review:\n  allowEnv: true\n");
+    const allowed = loadConfig({ cwd: env.cwd, home: env.home });
+    expect(allowed.config.review.allowEnv).toBe(true);
+    expect(sourceOf(allowed, ["review", "allowEnv"])).toBe("repo");
+
+    const invalid = scratch();
+    repoFile(invalid, "review:\n  allowEnv: yes\n");
+    expect(() => loadConfig({ cwd: invalid.cwd, home: invalid.home })).toThrow(
+      /review\.allowEnv must be a boolean/,
+    );
+  });
+
   test("budget.maxInlineComments must be a number", () => {
     const env = scratch();
     repoFile(env, "budget:\n  maxInlineComments: many\n");

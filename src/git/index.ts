@@ -8,7 +8,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
  */
 
 export type FileStatus = "added" | "modified" | "deleted";
-export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored";
+export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored" | "env";
 
 export interface ChangedRange {
   /** 1-based, inclusive, in the NEW file. */
@@ -54,6 +54,12 @@ export interface ReadDiffOptions {
   baseRef?: string;
   staged?: boolean;
   ignore?: readonly string[];
+  /**
+   * Include tracked `.env`/`.env.*` files in the reviewable diff. Untracked
+   * env files are always skipped; the default excludes both to keep secrets
+   * out of prompts. Only set this from owner config (`review.allowEnv`).
+   */
+  allowEnv?: boolean;
 }
 
 export interface RemoteInfo {
@@ -127,6 +133,7 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
   const baseRef = options.baseRef ?? "origin/main";
   const staged = options.staged ?? false;
   const ignore = options.ignore ?? [];
+  const allowEnv = options.allowEnv ?? false;
 
   const headSha = revParse(cwd, "HEAD");
   const baseSha = revParse(cwd, baseRef);
@@ -161,7 +168,7 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
       if (buffer.includes(0)) binary = true;
     }
 
-    const reason = classify(path, binary, ignore);
+    const reason = classify(path, binary, ignore, { tracked: !isUntracked, allowEnv });
     if (reason !== undefined) {
       skipped.push({ path, reason });
       continue;
@@ -392,9 +399,17 @@ export function readRepoFile(
  */
 export function skipReasonFor(
   path: string,
-  options: { ignore?: readonly string[]; binary?: boolean } = {},
+  options: {
+    ignore?: readonly string[];
+    binary?: boolean;
+    tracked?: boolean;
+    allowEnv?: boolean;
+  } = {},
 ): SkipReason | undefined {
-  return classify(path, options.binary ?? false, options.ignore ?? []);
+  return classify(path, options.binary ?? false, options.ignore ?? [], {
+    tracked: options.tracked ?? false,
+    allowEnv: options.allowEnv ?? false,
+  });
 }
 
 /** The bytes of `path` at `commit`, or `undefined` when the path did not exist there. */
@@ -531,14 +546,22 @@ function classify(
   path: string,
   binary: boolean,
   ignore: readonly string[],
+  options: { tracked: boolean; allowEnv: boolean },
 ): SkipReason | undefined {
   const base = path.split("/").pop() ?? path;
+  if (isEnvFile(base) && !(options.tracked && options.allowEnv)) return "env";
   if (LOCKFILES.has(base) || base.endsWith(".lock")) return "lockfile";
   if (GENERATED.some((pattern) => pattern.test(path))) return "generated";
   if (VENDOR.some((pattern) => pattern.test(path))) return "vendor";
   if (binary) return "binary";
   if (ignore.some((pattern) => matchesGlob(path, pattern))) return "ignored";
   return undefined;
+}
+
+/** `.env` and `.env.*` (case-insensitive) are secret-bearing by convention. */
+function isEnvFile(base: string): boolean {
+  const lower = base.toLowerCase();
+  return lower === ".env" || lower.startsWith(".env.");
 }
 
 function matchesGlob(path: string, pattern: string): boolean {

@@ -20,6 +20,89 @@ export const MAX_PR_BODY_CHARS = 4_000;
 /** `.review.yml` dismissals are context too; the pipeline enforces them anyway. */
 export const MAX_DISMISSALS = 50;
 
+/**
+ * The prompt's section fences. Untrusted text may not contain a literal
+ * `<tag>`/`</tag>` for any of these: a closing tag would escape its block and
+ * a `<repo_instructions>` tag would impersonate owner policy.
+ */
+const SECTION_TAG_NAMES = [
+  "repo_instructions",
+  "diff",
+  "tools",
+  "tests",
+  "pr_intent",
+  "prior_findings",
+  "prior_walkthrough",
+  "dismissed",
+  "comments",
+  "repo_context",
+  "skipped",
+  "truncated",
+  "prompt_budget_omitted",
+  "question",
+  "candidates",
+  "hunks",
+  "hunk",
+] as const;
+const SECTION_TAG_PATTERN = new RegExp(
+  `<\\s*/?\\s*(?:${SECTION_TAG_NAMES.join("|")})\\b(?:\\s+[A-Za-z_:][^<>]*?)?\\s*/?>`,
+  "gi",
+);
+
+/**
+ * Neutralise section fence tokens inside untrusted text. Only the angle
+ * brackets of known fence names are encoded, so ordinary source syntax such
+ * as generics, JSX and comparisons stays readable and line counts are stable.
+ */
+export function neutralisePromptFences(value: string): string {
+  return value.replace(SECTION_TAG_PATTERN, (match) =>
+    match.replace(/^</, "&lt;").replace(/>$/, "&gt;"),
+  );
+}
+
+/**
+ * Replace every line a gitleaks finding anchors to with `[REDACTED:<rule>]`,
+ * keeping the line's indentation, the line count and the changed ranges.
+ *
+ * gitleaks reports the matched line, not a reliable secret span after
+ * `--redact`; replacing the whole line is deterministic and cannot leave part
+ * of a secret behind. The finding itself is kept and reported separately.
+ */
+export function redactSecretLines(
+  files: readonly DiffFile[],
+  findings: readonly Pick<Finding, "rule" | "path" | "line">[],
+): DiffFile[] {
+  const perFile = new Map<string, Map<number, Set<string>>>();
+  for (const finding of findings) {
+    if (!finding.rule.startsWith("gitleaks/")) continue;
+    if (!Number.isInteger(finding.line) || finding.line < 1) continue;
+    const byLine = perFile.get(finding.path) ?? new Map<number, Set<string>>();
+    const labels = byLine.get(finding.line) ?? new Set<string>();
+    labels.add(`[REDACTED:${finding.rule}]`);
+    byLine.set(finding.line, labels);
+    perFile.set(finding.path, byLine);
+  }
+  if (perFile.size === 0) return [...files];
+
+  return files.map((file) => {
+    const byLine = perFile.get(file.path);
+    if (byLine === undefined || file.content === "") return file;
+    const lines = file.content.split("\n");
+    let changed = false;
+    for (const [lineNumber, labels] of byLine) {
+      if (lineNumber > lines.length) continue;
+      const original = lines[lineNumber - 1] ?? "";
+      const indent = /^[ \t]*/.exec(original)?.[0] ?? "";
+      const replacement = `${indent}${[...labels].sort().join(" ")}`;
+      if (original !== replacement) {
+        lines[lineNumber - 1] = replacement;
+        changed = true;
+      }
+    }
+    return changed ? { ...file, content: lines.join("\n") } : file;
+  });
+}
+
 export interface DismissedFinding {
   path: string;
   rule?: string;
@@ -162,19 +245,22 @@ const VERIFY_CONTEXT_LINES = 8;
 const MAX_VERIFY_HUNK_LINES = 60;
 
 export function buildVerifyPrompt(input: VerifyPromptInput): string {
-  const byPath = new Map(input.files.map((file) => [file.path, file]));
+  const files = redactSecretLines(input.files, input.toolFindings);
+  const byPath = new Map(files.map((file) => [file.path, file]));
   const candidates = input.candidates.map((finding) =>
-    [
-      `- id=${finding.id} severity=${finding.severity} rule=${finding.rule}`,
-      `  location: ${finding.path}:${finding.line}${finding.startLine === undefined ? "" : ` (start ${finding.startLine})`}`,
-      `  title: ${finding.title}`,
-      `  body: ${truncateText(finding.body.replace(/\s+/g, " ").trim(), 600)}`,
-      `  evidence: ${truncateText(finding.evidence.replace(/\s+/g, " ").trim(), 240)}`,
-      `  confidence: ${finding.confidence}`,
-      finding.suggestion === undefined
-        ? "  suggestion: none"
-        : `  suggestion: ${finding.suggestion.startLine}-${finding.suggestion.line}`,
-    ].join("\n"),
+    neutralisePromptFences(
+      [
+        `- id=${finding.id} severity=${finding.severity} rule=${finding.rule}`,
+        `  location: ${finding.path}:${finding.line}${finding.startLine === undefined ? "" : ` (start ${finding.startLine})`}`,
+        `  title: ${finding.title}`,
+        `  body: ${truncateText(finding.body.replace(/\s+/g, " ").trim(), 600)}`,
+        `  evidence: ${truncateText(finding.evidence.replace(/\s+/g, " ").trim(), 240)}`,
+        `  confidence: ${finding.confidence}`,
+        finding.suggestion === undefined
+          ? "  suggestion: none"
+          : `  suggestion: ${finding.suggestion.startLine}-${finding.suggestion.line}`,
+      ].join("\n"),
+    ),
   );
   const hunks = input.candidates
     .map((finding) => {
@@ -183,12 +269,14 @@ export function buildVerifyPrompt(input: VerifyPromptInput): string {
     })
     .filter((hunk) => hunk !== "");
   const tools = input.toolFindings.length
-    ? input.toolFindings
-        .map(
-          (finding) =>
-            `- ${finding.rule} ${finding.path}:${finding.line} ${finding.severity}: ${finding.title}`,
-        )
-        .join("\n")
+    ? neutralisePromptFences(
+        input.toolFindings
+          .map(
+            (finding) =>
+              `- ${finding.rule} ${finding.path}:${finding.line} ${finding.severity}: ${finding.title}`,
+          )
+          .join("\n"),
+      )
     : "(none)";
 
   return [
@@ -217,7 +305,10 @@ export function buildVerifyPrompt(input: VerifyPromptInput): string {
  * label every line of a wide changed block as if the candidate covered it.
  */
 function renderAnchoredHunk(finding: Finding, file: DiffFile): string {
-  const content = file.content === "" ? [] : file.content.replace(/\n$/, "").split("\n");
+  const content =
+    file.content === ""
+      ? []
+      : neutralisePromptFences(file.content).replace(/\n$/, "").split("\n");
   if (content.length === 0) return "";
   const anchorStart = finding.startLine ?? finding.line;
   const first = Math.max(1, anchorStart - VERIFY_CONTEXT_LINES);
@@ -235,8 +326,8 @@ function renderAnchoredHunk(finding: Finding, file: DiffFile): string {
     lines.push(`${String(line).padStart(width, " ")} ${anchored ? ">" : " "} ${content[line - 1] ?? ""}`);
   }
   return [
-    `## File: ${file.path} (${file.status})`,
-    `<hunk candidate="${finding.id}" lines="${first}-${last}" anchored="${anchorStart}-${finding.line}">`,
+    `## File: ${neutralisePromptFences(file.path)} (${file.status})`,
+    `<hunk candidate="${neutralisePromptFences(finding.id)}" lines="${first}-${last}" anchored="${anchorStart}-${finding.line}">`,
     ...lines,
     "</hunk>",
   ].join("\n");
@@ -251,17 +342,22 @@ export interface AskPromptInput {
 
 export function buildAskPrompt(input: AskPromptInput): string {
   const skipped = input.skipped.length
-    ? input.skipped.map((file) => `- ${file.path} (${file.reason})`).join("\n")
+    ? input.skipped
+        .map((file) => `- ${neutralisePromptFences(file.path)} (${file.reason})`)
+        .join("\n")
     : "(none)";
   const truncated = input.truncated.length
     ? input.truncated
-        .map((file) => `- ${file.path} — ${file.keptLines} of ${file.totalLines} changed lines kept`)
+        .map(
+          (file) =>
+            `- ${neutralisePromptFences(file.path)} — ${file.keptLines} of ${file.totalLines} changed lines kept`,
+        )
         .join("\n")
     : "(none)";
   const sections = input.files.map((file) => renderFile(file));
   return [
     "<question>",
-    input.question.trim(),
+    neutralisePromptFences(input.question.trim()),
     "</question>",
     "",
     "<diff>",
@@ -289,11 +385,16 @@ export interface DescribePromptInput {
 export function buildDescribePrompt(input: DescribePromptInput): string {
   const instructions = input.instructions.trim() === "" ? "(none)" : input.instructions.trim();
   const skipped = input.skipped.length
-    ? input.skipped.map((file) => `- ${file.path} (${file.reason})`).join("\n")
+    ? input.skipped
+        .map((file) => `- ${neutralisePromptFences(file.path)} (${file.reason})`)
+        .join("\n")
     : "(none)";
   const truncated = input.truncated.length
     ? input.truncated
-        .map((file) => `- ${file.path} — ${file.keptLines} of ${file.totalLines} changed lines kept`)
+        .map(
+          (file) =>
+            `- ${neutralisePromptFences(file.path)} — ${file.keptLines} of ${file.totalLines} changed lines kept`,
+        )
         .join("\n")
     : "(none)";
 
@@ -328,31 +429,41 @@ export function buildDescribePrompt(input: DescribePromptInput): string {
     body = sections.join("\n\n");
   }
   const omissionNote = omitted.length
-    ? `\n<prompt_budget_omitted>\n${omitted.map((path) => `- ${path} (omitted from the prompt; describe only what is visible)`).join("\n")}\n</prompt_budget_omitted>`
+    ? `\n<prompt_budget_omitted>\n${omitted.map((path) => `- ${neutralisePromptFences(path)} (omitted from the prompt; describe only what is visible)`).join("\n")}\n</prompt_budget_omitted>`
     : "";
   return `${header}<diff>\n${body || "(no reviewable files)"}\n</diff>${tail}${omissionNote}\n`;
 }
 
 export function buildUserPrompt(input: PromptInput): string {
-  const sections = input.files.map((file) => renderFile(file));
+  // Defensive second layer: the pipeline redacts before building, and a direct
+  // caller cannot accidentally render a gitleaks-matched line verbatim.
+  const files = redactSecretLines(input.files, input.toolFindings);
+  const sections = files.map((file) => renderFile(file));
   const instructions = input.instructions.trim() === "" ? "(none)" : input.instructions.trim();
   const tools = input.toolFindings.length
-    ? input.toolFindings
-        .map(
-          (finding) =>
-            `- ${finding.rule} ${finding.path}:${finding.line} ${finding.severity}: ${finding.title}`,
-        )
-        .join("\n")
+    ? neutralisePromptFences(
+        input.toolFindings
+          .map(
+            (finding) =>
+              `- ${finding.rule} ${finding.path}:${finding.line} ${finding.severity}: ${finding.title}`,
+          )
+          .join("\n"),
+      )
     : "(none)";
   const notes = input.toolNotes.length
-    ? input.toolNotes.map((note) => `- ${note}`).join("\n")
+    ? neutralisePromptFences(input.toolNotes.map((note) => `- ${note}`).join("\n"))
     : "(none)";
   const skipped = input.skipped.length
-    ? input.skipped.map((file) => `- ${file.path} (${file.reason})`).join("\n")
+    ? input.skipped
+        .map((file) => `- ${neutralisePromptFences(file.path)} (${file.reason})`)
+        .join("\n")
     : "(none)";
   const truncated = input.truncated.length
     ? input.truncated
-        .map((file) => `- ${file.path} — ${file.keptLines} of ${file.totalLines} changed lines kept`)
+        .map(
+          (file) =>
+            `- ${neutralisePromptFences(file.path)} — ${file.keptLines} of ${file.totalLines} changed lines kept`,
+        )
         .join("\n")
     : "(none)";
   const contextBlock = input.context === undefined ? "" : renderRepoContext(input.context);
@@ -360,15 +471,24 @@ export function buildUserPrompt(input: PromptInput): string {
   const priorWalkthrough = input.priorWalkthrough?.trim() ?? "";
   const priorWalkthroughBlock = priorWalkthrough === ""
     ? ""
-    : ["<prior_walkthrough>", truncateText(priorWalkthrough, 6_000), "</prior_walkthrough>", ""].join("\n");
+    : [
+        "<prior_walkthrough>",
+        truncateText(neutralisePromptFences(priorWalkthrough), 6_000),
+        "</prior_walkthrough>",
+        "",
+      ].join("\n");
   const priorBlock = prior.length
     ? [
         "<prior_findings>",
-        ...prior.map(
-          (finding) =>
-            `- id=${finding.id} path=${finding.path} severity=${finding.severity}` +
-            (finding.rule === undefined ? "" : ` rule=${finding.rule}`) +
-            ` title=${JSON.stringify(finding.title)}`,
+        neutralisePromptFences(
+          prior
+            .map(
+              (finding) =>
+                `- id=${finding.id} path=${finding.path} severity=${finding.severity}` +
+                (finding.rule === undefined ? "" : ` rule=${finding.rule}`) +
+                ` title=${JSON.stringify(finding.title)}`,
+            )
+            .join("\n"),
         ),
         "</prior_findings>",
         "",
@@ -391,9 +511,9 @@ export function buildUserPrompt(input: PromptInput): string {
       ? []
       : [
           "<pr_intent>",
-          `Title: ${input.prIntent.title}`,
+          `Title: ${neutralisePromptFences(input.prIntent.title)}`,
           "",
-          truncateText(input.prIntent.body, MAX_PR_BODY_CHARS),
+          truncateText(neutralisePromptFences(input.prIntent.body), MAX_PR_BODY_CHARS),
           "</pr_intent>",
           "",
         ]),
@@ -430,11 +550,11 @@ export function buildUserPrompt(input: PromptInput): string {
   ) {
     const removed = sections.pop();
     if (removed === undefined) break;
-    omitted.push(input.files[sections.length]?.path ?? "unknown");
+    omitted.push(files[sections.length]?.path ?? "unknown");
     body = sections.join("\n\n");
   }
   const omissionNote = omitted.length
-    ? `\n<prompt_budget_omitted>\n${omitted.map((path) => `- ${path} (omitted from the prompt; tool findings still apply)`).join("\n")}\n</prompt_budget_omitted>`
+    ? `\n<prompt_budget_omitted>\n${omitted.map((path) => `- ${neutralisePromptFences(path)} (omitted from the prompt; tool findings still apply)`).join("\n")}\n</prompt_budget_omitted>`
     : "";
 
   let rendered = body || "(no reviewable files)";
@@ -457,12 +577,15 @@ export function buildUserPrompt(input: PromptInput): string {
 function renderRepoContext(context: RepoContext): string {
   if (context.excerpts.length === 0) return "";
   const blocks = context.excerpts.map((excerpt) => {
-    const lines = excerpt.content === "" ? [] : excerpt.content.split("\n");
+    const lines =
+      excerpt.content === ""
+        ? []
+        : neutralisePromptFences(excerpt.content).split("\n");
     const width = String(excerpt.end).length;
     const numbered = lines.map(
       (text, index) => `${String(excerpt.start + index).padStart(width, " ")} ${text}`,
     );
-    return `## File: ${excerpt.path}:${excerpt.start}-${excerpt.end} (${excerpt.detail})\n${numbered.join("\n")}`;
+    return `## File: ${neutralisePromptFences(excerpt.path)}:${excerpt.start}-${excerpt.end} (${neutralisePromptFences(excerpt.detail)})\n${numbered.join("\n")}`;
   });
   return [
     "<repo_context>",
@@ -471,7 +594,7 @@ function renderRepoContext(context: RepoContext): string {
     blocks.join("\n\n"),
     "</repo_context>",
     "",
-  ].join("\\n");
+  ].join("\n");
 }
 
 /** Dismissals are reasons from the maintainer: bounded, escaped, fenced as data. */
@@ -481,7 +604,7 @@ function renderDismissed(entries: readonly DismissedFinding[]): string {
     if (entry.rule !== undefined) parts.push(`rule=${JSON.stringify(entry.rule)}`);
     parts.push(entry.sha === undefined ? "sha=none (permanent until removed)" : `sha=${entry.sha}`);
     parts.push(`reason=${JSON.stringify(entry.reason)}`);
-    return `- ${parts.join(" ")}`;
+    return neutralisePromptFences(`- ${parts.join(" ")}`);
   });
   return [
     "<dismissed>",
@@ -502,18 +625,21 @@ function renderTests(tests: TestEvidence): string {
         : ` in ${(tests.durationMs / 1000).toFixed(1)}s`;
   return [
     "<tests>",
-    `Command: ${tests.command}`,
-    `Status: ${tests.status}`,
+    `Command: ${neutralisePromptFences(tests.command)}`,
+    `Status: ${neutralisePromptFences(tests.status)}`,
     `Counts: ${counts}${duration}`,
     "Output (tail):",
-    tests.output === "" ? "(no output)" : tests.output,
+    tests.output === "" ? "(no output)" : neutralisePromptFences(tests.output),
     "</tests>",
   ].join("\n");
 }
 
 export function renderFile(file: DiffFile): string {
-  const allLines = file.content === "" ? [] : file.content.replace(/\n$/, "").split("\n");
-  const header = `## File: ${file.path} (${file.status}; +${file.additions}/-${file.deletions})${
+  const allLines =
+    file.content === ""
+      ? []
+      : neutralisePromptFences(file.content).replace(/\n$/, "").split("\n");
+  const header = `## File: ${neutralisePromptFences(file.path)} (${file.status}; +${file.additions}/-${file.deletions})${
     file.truncated ? ` [truncated: ${file.keptLines}/${file.totalLines} changed lines]` : ""
   }`;
   if (allLines.length === 0) return `${header}\n(empty)`;

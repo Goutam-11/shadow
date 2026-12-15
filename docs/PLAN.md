@@ -176,7 +176,7 @@ interface ReviewReport {
   } | null;
   diff: {
     filesReviewed: number;
-    filesSkipped: Array<{ path: string; reason: 'lockfile' | 'generated' | 'vendor' | 'binary' | 'ignored' }>;
+    filesSkipped: Array<{ path: string; reason: 'lockfile' | 'generated' | 'vendor' | 'binary' | 'ignored' | 'env' }>;
     truncated: Array<{ path: string; keptLines: number; totalLines: number }>;
   };
   summary: {
@@ -302,6 +302,7 @@ version: 1
 model: deepseek-v4.1-flash
 review:
   skipDrafts: true
+  allowEnv: false   # include tracked .env/.env* only when explicitly true (default false; untracked always skipped)
   context: off      # off | auto: bounded read-only repo context in the prompt (P1)
   verify: off       # off | candidates: P2 refutation pass; candidates doubles model requests (D5)
   instructions: |
