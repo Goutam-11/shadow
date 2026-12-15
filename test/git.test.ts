@@ -164,6 +164,66 @@ describe("readDiff", () => {
 
     expect(() => readDiff({ cwd: root, baseRef: "origin/missing" })).toThrow(GitError);
   });
+
+  test("records old-side removed lines for a deletion-only hunk", () => {
+    const root = makeRepo();
+    write(
+      root,
+      "src/app.ts",
+      [
+        "export function name(user: { name: string } | null): string {",
+        '  if (!user) return "unknown";',
+        "  return user.name;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    commitAll(root);
+
+    write(
+      root,
+      "src/app.ts",
+      [
+        "export function name(user: { name: string } | null): string {",
+        "  return user.name;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files.find((entry) => entry.path === "src/app.ts");
+
+    expect(file?.ranges).toEqual([]);
+    expect(file?.removedLines).toEqual([
+      {
+        line: 2,
+        text: '  if (!user) return "unknown";',
+        afterLine: 1,
+      },
+    ]);
+    expect(diff.truncated).toEqual([]);
+  });
+
+  test("records removed lines for a deleted file and caps them with the diff budget", () => {
+    const root = makeRepo();
+    const lines = Array.from({ length: 600 }, (_, index) => `line ${index + 1}`);
+    write(root, "src/gone.ts", `${lines.join("\n")}\n`);
+    commitAll(root);
+
+    rmSync(join(root, "src/gone.ts"));
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+    const file = diff.files.find((entry) => entry.path === "src/gone.ts");
+
+    expect(file?.status).toBe("deleted");
+    expect(file?.content).toBe("");
+    expect(file?.ranges).toEqual([]);
+    expect(file?.removedLines).toHaveLength(500);
+    expect(file?.removedLines?.[0]).toMatchObject({ line: 1, text: "line 1" });
+    expect(file?.removedLines?.[499]).toMatchObject({ line: 500, text: "line 500" });
+    expect(file?.truncated).toBe(true);
+    expect(diff.truncated).toEqual([{ path: "src/gone.ts", keptLines: 500, totalLines: 600 }]);
+  });
 });
 
 describe("readFileAtRevision", () => {
