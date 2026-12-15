@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { GitError, contentUnchangedSince, readDiff } from "../src/git.ts";
+import { GitError, contentUnchangedSince, readDiff, readFileAtRevision } from "../src/git.ts";
 
 const roots: string[] = [];
 
@@ -163,6 +163,27 @@ describe("readDiff", () => {
     commitAll(root);
 
     expect(() => readDiff({ cwd: root, baseRef: "origin/missing" })).toThrow(GitError);
+  });
+});
+
+describe("readFileAtRevision", () => {
+  test("reads the file at a commit without using the working tree", () => {
+    const root = makeRepo();
+    write(root, ".review.yml", "review:\n  instructions: base policy\n");
+    commitAll(root);
+    const base = git(root, ["rev-parse", "HEAD"]);
+    write(root, ".review.yml", "review:\n  instructions: head policy\n");
+    commitAll(root);
+
+    expect(readFileAtRevision(root, base, ".review.yml")).toBe(
+      "review:\n  instructions: base policy\n",
+    );
+    expect(readFileAtRevision(root, "HEAD", ".review.yml")).toBe(
+      "review:\n  instructions: head policy\n",
+    );
+    expect(readFileAtRevision(root, base, "missing.yml")).toBeUndefined();
+    expect(readFileAtRevision(root, base, "../escape.yml")).toBeUndefined();
+    expect(() => readFileAtRevision(root, "deadbeef", ".review.yml")).toThrow(GitError);
   });
 });
 

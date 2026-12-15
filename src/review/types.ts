@@ -24,6 +24,8 @@ export interface ReviewLocalOptions {
   target?: ReviewTarget;
   /** PR title/body for intent checks; untrusted context. */
   prIntent?: { title: string; body: string };
+  /** Policy provenance note (e.g. the PR changed its own review config). */
+  policyNote?: string;
   /** The walkthrough posted before this delta; untrusted, used to reconcile. */
   priorWalkthrough?: string;
   priorFindings?: readonly PriorFindingSummary[];

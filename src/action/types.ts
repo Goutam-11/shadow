@@ -8,6 +8,8 @@ export interface ActionInput {
   eventName: string;
   payload: unknown;
   config: ShadowConfig;
+  /** Walkthrough note when the PR's own `.review.yml` differs from base policy. */
+  policyNote?: string;
   client: GitHubClient;
   modelClient: ModelClient;
   log?: Logger;
