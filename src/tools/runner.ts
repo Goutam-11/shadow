@@ -10,7 +10,6 @@ import {
   type RunToolsOptions,
   type ToolName,
   type ToolOutcome,
-  type ToolOutcomeName,
   type ToolsResult,
 } from "./types.ts";
 import { runTsc } from "./tsc.ts";
@@ -23,6 +22,78 @@ import { runGitleaks } from "./gitleaks.ts";
 import { runOsv } from "./osv.ts";
 import { runTests } from "./tests.ts";
 
+const SEVERITY_RANK: Record<Finding["severity"], number> = {
+  nit: 0,
+  minor: 1,
+  major: 2,
+  blocker: 3,
+};
+
+/** The identity used to collapse the same rule at the same anchor. */
+export function toolFindingKey(
+  finding: Pick<Finding, "rule" | "path" | "line" | "side">,
+): string {
+  return `${finding.rule}\u0000${finding.path}\u0000${finding.line}\u0000${finding.side}`;
+}
+
+/** When two tools collapse onto one key, keep the more serious finding. */
+export function preferToolFinding(candidate: Finding, existing: Finding): boolean {
+  const severity = SEVERITY_RANK[candidate.severity] - SEVERITY_RANK[existing.severity];
+  if (severity !== 0) return severity > 0;
+  return candidate.category === "security" && existing.category !== "security";
+}
+
+/**
+ * Bounded, deduplicated tool evidence for one review. Per-tool counts and
+ * overflow/duplicate counters are keyed by the same tool argument, so a tool's
+ * note cannot read another tool's overflow.
+ */
+export class ToolEvidenceCaps {
+  readonly findings: Finding[] = [];
+  private readonly acceptedByTool = new Map<ToolName, number>();
+  private readonly overflowByTool = new Map<ToolName, number>();
+  private readonly duplicatesByTool = new Map<ToolName, number>();
+  private readonly byKey = new Map<string, number>();
+
+  accept(tool: ToolName, finding: Finding): boolean {
+    const key = toolFindingKey(finding);
+    const index = this.byKey.get(key);
+    if (index !== undefined) {
+      const existing = this.findings[index];
+      this.duplicatesByTool.set(tool, (this.duplicatesByTool.get(tool) ?? 0) + 1);
+      if (existing !== undefined && preferToolFinding(finding, existing)) {
+        this.findings[index] = finding;
+      }
+      return false;
+    }
+    const accepted = this.acceptedByTool.get(tool) ?? 0;
+    if (accepted >= MAX_TOOL_FINDINGS_PER_TOOL || this.findings.length >= MAX_TOOL_FINDINGS_TOTAL) {
+      this.overflowByTool.set(tool, (this.overflowByTool.get(tool) ?? 0) + 1);
+      return false;
+    }
+    this.byKey.set(key, this.findings.length);
+    this.findings.push(finding);
+    this.acceptedByTool.set(tool, accepted + 1);
+    return true;
+  }
+
+  /** Append this tool's overflow/duplicate counts to its outcome detail. */
+  consume(tool: ToolName, detail: string): string {
+    const over = this.overflowByTool.get(tool) ?? 0;
+    const duplicates = this.duplicatesByTool.get(tool) ?? 0;
+    this.overflowByTool.delete(tool);
+    this.duplicatesByTool.delete(tool);
+    if (over === 0 && duplicates === 0) return detail;
+    return [
+      detail,
+      ...(over > 0 ? [`${over} over cap`] : []),
+      ...(duplicates > 0
+        ? [`${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped`]
+        : []),
+    ].join("; ");
+  }
+}
+
 /**
  * External deterministic tools. This module may spawn tools, never git and
  * never the model. Every failure is downgraded to a note; a crashed tool must
@@ -30,13 +101,9 @@ import { runTests } from "./tests.ts";
  */
 export function runTools(options: RunToolsOptions): ToolsResult {
   const { cwd, files, config, paths = {}, timeoutMs = 90_000, env } = options;
-  const findings: Finding[] = [];
+  const budget = new ToolEvidenceCaps();
   const outcomes: ToolOutcome[] = [];
   const notes: string[] = [];
-  const acceptedByTool = new Map<ToolName, number>();
-  const overflowByTool = new Map<ToolOutcomeName, number>();
-  const duplicatesByTool = new Map<ToolOutcomeName, number>();
-  const seenKeys = new Set<string>();
   let activeTool: ToolName = "tsc";
 
   const runCommand = (command: string, args: readonly string[], timeout = timeoutMs): ExecResult =>
@@ -50,7 +117,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
    * outcome count must use accepted findings, not raw tool matches: otherwise
    * the prompt says "1 finding" for a match the report cannot show, and the
    * model invents an anchor for it. Accepted evidence is bounded per tool and
-   * overall (issue #47); the same rule/path/line from any tool is one finding.
+   * overall (issue #47); the same rule/path/line/side from any tool is one
+   * finding, preferring the higher-severity copy when they collapse.
    */
   const accept = (finding: Finding): boolean => {
     const file = files.find((candidate) => candidate.path === finding.path);
@@ -58,36 +126,13 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     if (!file.ranges.some((range) => finding.line >= range.start && finding.line <= range.end)) {
       return false;
     }
-    const key = `${finding.rule}\u0000${finding.path}\u0000${finding.line}\u0000${finding.side}`;
-    if (seenKeys.has(key)) {
-      duplicatesByTool.set(activeTool, (duplicatesByTool.get(activeTool) ?? 0) + 1);
-      return false;
-    }
-    const accepted = acceptedByTool.get(activeTool) ?? 0;
-    if (accepted >= MAX_TOOL_FINDINGS_PER_TOOL || findings.length >= MAX_TOOL_FINDINGS_TOTAL) {
-      overflowByTool.set(activeTool, (overflowByTool.get(activeTool) ?? 0) + 1);
-      return false;
-    }
-    seenKeys.add(key);
-    acceptedByTool.set(activeTool, accepted + 1);
-    findings.push(finding);
-    return true;
+    return budget.accept(activeTool, finding);
   };
 
   const record = (outcome: ToolOutcome): void => {
-    const over = overflowByTool.get(outcome.name) ?? 0;
-    const duplicates = duplicatesByTool.get(outcome.name) ?? 0;
-    const detail = [
-      outcome.detail,
-      ...(over > 0 ? [`${over} over cap`] : []),
-      ...(duplicates > 0
-        ? [`${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped`]
-        : []),
-    ].join("; ");
+    const detail = budget.consume(activeTool, outcome.detail);
     outcomes.push({ ...outcome, detail });
     notes.push(`${outcome.name}: ${outcome.status} — ${detail}`);
-    overflowByTool.delete(outcome.name);
-    duplicatesByTool.delete(outcome.name);
   };
 
   const skip = (name: ToolName, detail: string): void => {
@@ -127,6 +172,8 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     fail,
   };
 
+  // Fixed order: the total cap is consumed in this order (documented in
+  // docs/SETUP.md); overflow is reported in the starving tool's note.
   activeTool = "tsc";
   runTsc(ctx);
   activeTool = "eslint";
@@ -147,7 +194,7 @@ export function runTools(options: RunToolsOptions): ToolsResult {
   const tests = runTests(ctx);
 
   return {
-    findings,
+    findings: budget.findings,
     outcomes,
     notes,
     ...(tests === undefined ? {} : { tests }),

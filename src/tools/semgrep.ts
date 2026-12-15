@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import type { Category, Severity } from "../report.ts";
 import type { ToolContext } from "./context.ts";
 import {
@@ -14,6 +14,14 @@ import {
   repoPath,
   resolve,
 } from "./shared.ts";
+
+function sameRulesFile(target: string, source: string): boolean {
+  try {
+    return readFileSync(target).equals(readFileSync(source));
+  } catch {
+    return false;
+  }
+}
 
 export function runSemgrep(ctx: ToolContext): void {
   const { cwd, files, config, paths, timeoutMs, runCommand, pinnedFailure, accept, record, skip, fail } = ctx;
@@ -40,9 +48,19 @@ export function runSemgrep(ctx: ToolContext): void {
     return;
   }
   // review.yml copies shadow's .semgrep.yml into a consumer checkout with no
-  // local rules and marks that origin here; target rule files win over it.
+  // local rules and passes the source path here. Label the note only when the
+  // local rule file is byte-identical to that shadow source.
+  const environment = ctx.env ?? process.env;
+  const fallbackSource = environment.SHADOW_SEMGREP_SOURCE;
   const shadowRules =
-    (ctx.env ?? process.env).SHADOW_SEMGREP_FALLBACK === "true" && ruleConfig === ".semgrep.yml";
+    environment.SHADOW_SEMGREP_FALLBACK === "true" &&
+    ruleConfig === ".semgrep.yml" &&
+    typeof fallbackSource === "string" &&
+    fallbackSource !== "" &&
+    sameRulesFile(
+      join(cwd, ruleConfig),
+      isAbsolute(fallbackSource) ? fallbackSource : join(cwd, fallbackSource),
+    );
   const targets = files.filter((file) => file.status !== "deleted").map((file) => file.path);
   if (targets.length === 0) {
     skip("semgrep", "no files changed");

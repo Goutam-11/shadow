@@ -122,8 +122,8 @@ export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtra
   lines.push("<sub>Reply `@shadow review` to re-run.</sub>");
   const rendered = lines.join("\n").trimEnd();
   if (rendered.length <= MAX_WALKTHROUGH_CHARS) return rendered;
-  const suffix =
-    "\n\n_walkthrough truncated to stay under GitHub's 65,536-character comment limit; see the check annotations._";
+  const count = report.findings.length;
+  const suffix = `\n\n_walkthrough truncated; ${count} finding${count === 1 ? "" : "s"} on the check._`;
   const limit = Math.max(0, MAX_WALKTHROUGH_CHARS - suffix.length);
   const cut = rendered.lastIndexOf("\n", limit);
   return `${rendered.slice(0, cut > 0 ? cut : limit).trimEnd()}${suffix}`;

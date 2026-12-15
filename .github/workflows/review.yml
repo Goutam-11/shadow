@@ -192,6 +192,7 @@ jobs:
           SHADOW_SRC: ${{ github.workspace }}/.shadow-src
         run: |
           fallback=false
+          source=""
           if [ ! -f .semgrep.yml ] && [ ! -f .semgrep.yaml ] && [ ! -f semgrep.yml ] && [ ! -f semgrep.yaml ]; then
             if [ -f "$SHADOW_SRC/.semgrep.yml" ]; then
               cp "$SHADOW_SRC/.semgrep.yml" .semgrep.yml
@@ -204,11 +205,13 @@ jobs:
               fi
               echo "no target Semgrep config; using shadow's .semgrep.yml"
               fallback=true
+              source="$SHADOW_SRC/.semgrep.yml"
             else
               echo "::warning::no target Semgrep config and shadow's .semgrep.yml is unavailable; semgrep will skip"
             fi
           fi
           echo "fallback=$fallback" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
 
       - name: Check shadow App credentials
         id: app-creds
@@ -255,6 +258,7 @@ jobs:
           SHADOW_SOURCE_SHA: ${{ job.workflow_sha }}
           SHADOW_SOURCE_REF: ${{ job.workflow_ref }}
           SHADOW_SEMGREP_FALLBACK: ${{ steps.semgrep-rules.outputs.fallback }}
+          SHADOW_SEMGREP_SOURCE: ${{ steps.semgrep-rules.outputs.source }}
         run: |
           if [ -f "$GITHUB_WORKSPACE/.shadow-src/src/action.ts" ]; then
             echo "resolved shadow source: $SHADOW_SOURCE_REPO@$SHADOW_SOURCE_SHA ($SHADOW_SOURCE_REF)"

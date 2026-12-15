@@ -170,7 +170,8 @@ target has none, it copies shadow's `.semgrep.yml` into the target and the
 walkthrough's semgrep note says `using shadow's rules (no target config)`.
 Target files always win, and Semgrep still runs offline against that local
 rule file only. The copied fallback is added to `.git/info/exclude` so it does
-not appear as an untracked file in the reviewed diff.
+not appear as an untracked file in the reviewed diff; the runner labels the
+note as shadow's rules only when the local file matches the shadow source.
 
 Tool evidence is capped: 20 accepted findings per tool and 50 overall, with
 duplicate rule/path/line matches skipped. The tool note reports
@@ -178,7 +179,13 @@ duplicate rule/path/line matches skipped. The tool note reports
 at most 50 tool findings (with an omitted-count line), and the walkthrough
 lists at most 50 extra findings with an overflow row. A noisy linter therefore
 cannot push the walkthrough past GitHub's 65,536-character comment limit;
-the report and check annotations still carry the accepted findings.
+the report and check annotations still carry the accepted findings. A hard
+60,000-character backstop covers the rest of the comment (large file tables,
+assessments, risks and warnings) and truncates with `walkthrough truncated; N
+findings on the check`. The total cap is consumed in the fixed runner order
+`tsc` → `eslint` → `biome` → `ruff` → `mypy` → `semgrep` → `gitleaks` → `osv`;
+once 50 findings are accepted, a later tool's in-range matches are reported as
+`N over cap` in its note.
 
 The workflow installs target dependencies from the first lockfile it finds at
 the repository root, in this order:

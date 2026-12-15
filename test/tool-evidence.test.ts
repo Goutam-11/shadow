@@ -22,6 +22,7 @@ import {
   TOOL_PINS,
   runTools,
 } from "../src/tools.ts";
+import { ToolEvidenceCaps } from "../src/tools/runner.ts";
 import { FakeGitHub } from "./helpers/fake-github.ts";
 import { commitAll, git, makeRepo } from "./helpers/repo.ts";
 
@@ -110,6 +111,7 @@ describe("tool finding caps", () => {
   test("300 findings from one tool become 20 with a visible overflow count and rules source", () => {
     const root = scratch();
     write(join(root, ".semgrep.yml"), "rules: []\n");
+    write(join(root, "shadow-source.yml"), "rules: []\n");
     const results = Array.from({ length: 300 }, (_, index) => semgrepResult(root, index));
     const config = configOff(root);
     config.tools.semgrep = "on";
@@ -119,7 +121,11 @@ describe("tool finding caps", () => {
       files: [diffFile("src/app.ts", 300)],
       config,
       paths: { semgrep: fakeSemgrep(root, results) },
-      env: { ...process.env, SHADOW_SEMGREP_FALLBACK: "true" },
+      env: {
+        ...process.env,
+        SHADOW_SEMGREP_FALLBACK: "true",
+        SHADOW_SEMGREP_SOURCE: join(root, "shadow-source.yml"),
+      },
     });
 
     expect(result.findings).toHaveLength(MAX_TOOL_FINDINGS_PER_TOOL);
@@ -133,6 +139,30 @@ describe("tool finding caps", () => {
     expect(outcome?.detail).toContain("using shadow's rules (no target config)");
     expect(result.notes.some((note) => note.includes("semgrep") && note.includes("280 over cap"))).toBe(
       true,
+    );
+  });
+
+  test("the shadow-rules label requires the local rules to match the shadow source", () => {
+    const root = scratch();
+    write(join(root, ".semgrep.yml"), "target rules\n");
+    write(join(root, "shadow-source.yml"), "shadow rules\n");
+    const config = configOff(root);
+    config.tools.semgrep = "on";
+
+    const result = runTools({
+      cwd: root,
+      files: [diffFile("src/app.ts", 10)],
+      config,
+      paths: { semgrep: fakeSemgrep(root, [semgrepResult(root, 0)]) },
+      env: {
+        ...process.env,
+        SHADOW_SEMGREP_FALLBACK: "true",
+        SHADOW_SEMGREP_SOURCE: join(root, "shadow-source.yml"),
+      },
+    });
+
+    expect(result.outcomes.find((item) => item.name === "semgrep")?.detail).not.toContain(
+      "using shadow's rules",
     );
   });
 
@@ -227,6 +257,49 @@ describe("tool finding caps", () => {
     expect(result.notes.some((note) => note.includes("gitleaks") && note.includes("10 over cap"))).toBe(
       true,
     );
+  });
+});
+
+describe("tool evidence caps", () => {
+  function cappedFinding(overrides: Partial<Finding> = {}): Finding {
+    return {
+      id: "f0000000",
+      rule: "shared/rule",
+      severity: "minor",
+      category: "style",
+      path: "src/app.ts",
+      line: 5,
+      side: "RIGHT",
+      title: "Shared finding",
+      body: "body",
+      evidence: "test",
+      confidence: "high",
+      ...overrides,
+    };
+  }
+
+  test("cross-tool duplicates collapse and prefer the higher severity", () => {
+    const caps = new ToolEvidenceCaps();
+    expect(caps.accept("tsc", cappedFinding())).toBe(true);
+    expect(
+      caps.accept(
+        "eslint",
+        cappedFinding({ severity: "blocker", category: "security", title: "More severe" }),
+      ),
+    ).toBe(false);
+
+    expect(caps.findings).toHaveLength(1);
+    expect(caps.findings[0]?.severity).toBe("blocker");
+    expect(caps.findings[0]?.category).toBe("security");
+    expect(caps.consume("eslint", "1 finding(s)")).toBe("1 finding(s); 1 duplicate skipped");
+    expect(caps.consume("tsc", "1 finding(s)")).toBe("1 finding(s)");
+  });
+
+  test("LEFT and RIGHT anchors with the same rule/path/line are distinct", () => {
+    const caps = new ToolEvidenceCaps();
+    expect(caps.accept("tsc", cappedFinding({ side: "LEFT" }))).toBe(true);
+    expect(caps.accept("eslint", cappedFinding({ side: "RIGHT" }))).toBe(true);
+    expect(caps.findings).toHaveLength(2);
   });
 });
 
@@ -329,7 +402,7 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
         })),
         diagram: "flowchart LR\n  A --> B",
         risks: Array.from({ length: 120 }, (_, index) => `risk ${index} ${"r".repeat(120)}`),
-        assessment: Array.from({ length: 8 }, (_, index) => `Correctness: ${"a".repeat(400)}`),
+        assessment: Array.from({ length: 8 }, () => `Correctness: ${"a".repeat(400)}`),
       },
       findings,
     };
@@ -343,7 +416,7 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
     expect(body.length).toBeLessThan(65_536);
     expect(body.length).toBeLessThanOrEqual(MAX_WALKTHROUGH_CHARS);
     expect(body.startsWith("<!-- shadow:review v1 sha=abc -->")).toBe(true);
-    expect(body).toContain("walkthrough truncated to stay under GitHub's 65,536-character comment limit");
+    expect(body).toContain("walkthrough truncated; 300 findings on the check");
   });
 });
 
@@ -495,6 +568,10 @@ describe("consumer Semgrep rules fallback", () => {
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal workflow expression
       "${{ steps.semgrep-rules.outputs.fallback }}",
     );
+    expect(runShadow?.env?.SHADOW_SEMGREP_SOURCE).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal workflow expression
+      "${{ steps.semgrep-rules.outputs.source }}",
+    );
 
     const workspace = scratch();
     const target = join(workspace, "target");
@@ -510,6 +587,9 @@ describe("consumer Semgrep rules fallback", () => {
     expect(readFileSync(join(target, ".semgrep.yml"), "utf8")).toBe("rules:\n  - id: shadow.test\n");
     expect(readFileSync(join(target, ".git", "info", "exclude"), "utf8")).toContain(".semgrep.yml");
     expect(readFileSync(output, "utf8")).toContain("fallback=true");
+    expect(readFileSync(output, "utf8")).toContain(
+      `source=${join(shadowSrc, ".semgrep.yml")}`,
+    );
     expect(result.stdout).toContain("using shadow's .semgrep.yml");
   });
 
