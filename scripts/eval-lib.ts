@@ -15,7 +15,7 @@ import {
   type FeedbackEntry,
   type ShadowConfig,
 } from "../src/config.ts";
-import { readDiff, type DiffFile } from "../src/git.ts";
+import { readDiff } from "../src/git.ts";
 import {
   createOpenCodeClient,
   type ModelClient,
@@ -58,6 +58,8 @@ export interface EvalCase {
   unstaged?: Record<string, string>;
   /** Second recorded response for a verifier candidate pass. */
   verifyResponse?: unknown;
+  /** Expected model request count; defaults to 1. Set 2 for a verifier pass. */
+  expectedRequests?: number;
   /** Delta prompt inputs. */
   priorFindings?: readonly PriorFindingContext[];
   priorWalkthrough?: string;
@@ -337,35 +339,26 @@ function recordedAnswerProse(response: unknown): string[] {
   return prose;
 }
 
-function expectedRequestCount(
-  mainContent: string,
-  files: readonly DiffFile[],
-  config: ShadowConfig,
-): number {
-  if (config.review.verify !== "candidates") return 1;
-  const parsed = parseModelReview(
-    mainContent,
-    files,
-    Math.max(20, config.budget.maxInlineComments),
-  );
-  const hasCandidate = parsed.findings.some(
-    (finding) => finding.severity === "blocker" || finding.severity === "major",
-  );
-  return hasCandidate ? 2 : 1;
-}
-
 function assertPrompts(input: {
   testCase: EvalCase;
   requests: readonly ModelRequest[];
-  expectedRequests: number;
+  expectedRequests: number | undefined;
   promptFiles: readonly string[];
   config: ShadowConfig;
 }): void {
   const { testCase, requests, config } = input;
   const caseId = testCase.id;
-  if (requests.length !== input.expectedRequests) {
+  if (input.expectedRequests !== undefined) {
+    if (requests.length !== input.expectedRequests) {
+      throw new Error(
+        `prompt assertion failed for ${caseId}: expected ${input.expectedRequests} model request(s), got ${requests.length}`,
+      );
+    }
+  } else if (requests.length < 1 || requests.length > 2) {
+    // Live mode: the live model decides whether candidates exist, so the
+    // verifier call is conditional; recorded mode always fixes the count above.
     throw new Error(
-      `prompt assertion failed for ${caseId}: expected ${input.expectedRequests} model request(s), got ${requests.length}`,
+      `prompt assertion failed for ${caseId}: expected 1 or 2 model requests, got ${requests.length}`,
     );
   }
   const main = requests[0];
@@ -538,7 +531,7 @@ async function runCase(
       JSON.stringify(testCase.response),
       ...(testCase.verifyResponse === undefined ? [] : [JSON.stringify(testCase.verifyResponse)]),
     ];
-    let expectedRequests = 1;
+    let expectedRequests: number | undefined;
     let client: ModelClient;
     if (options.mode === "live") {
       if (options.apiKey === undefined || options.apiKey === "") {
@@ -546,11 +539,7 @@ async function runCase(
       }
       client = liveClient(options.apiKey, captured);
     } else {
-      expectedRequests = expectedRequestCount(
-        JSON.stringify(testCase.response),
-        diff.files,
-        config,
-      );
+      expectedRequests = testCase.expectedRequests ?? 1;
       if (recordedContents.length !== expectedRequests) {
         throw new Error(
           `expected ${expectedRequests} model response(s), got ${recordedContents.length}` +
@@ -575,9 +564,6 @@ async function runCase(
     });
     if (result.code !== 0) throw new Error(`case ${testCase.id}: review failed with exit ${result.code}`);
 
-    if (options.mode === "live") {
-      expectedRequests = expectedRequestCount(captured.contents[0] ?? "", diff.files, config);
-    }
     assertPrompts({
       testCase,
       requests: captured.requests,

@@ -1146,6 +1146,7 @@
     {
       "id": "verify-01",
       "kind": "verifier candidate pass",
+      "expectedRequests": 2,
       "config": {
         "review": {
           "verify": "candidates"
