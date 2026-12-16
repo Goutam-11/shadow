@@ -1,7 +1,16 @@
 import { buildContext } from "../context.ts";
 import type { FeedbackEntry } from "../config.ts";
-import { readDiff, type DiffFile } from "../git.ts";
-import { SYSTEM_PROMPT, buildUserPrompt, redactSecretLines } from "../prompt.ts";
+import {
+  readDiff,
+  type DiffFile,
+  type TruncatedFile,
+} from "../git.ts";
+import {
+  SYSTEM_PROMPT,
+  buildUserPromptPack,
+  redactSecretLines,
+  type PromptPack,
+} from "../prompt.ts";
 import { serialiseReport, sortFindings, type Finding, type VerificationSummary } from "../report.ts";
 import { runTools } from "../tools.ts";
 import {
@@ -143,6 +152,48 @@ function changedRangesFor(files: readonly DiffFile[]): ChangedFileRanges[] {
   }));
 }
 
+/** Merge a line-boundary prompt truncation into the D15 truncation list. */
+function mergePromptTruncation(
+  existing: readonly TruncatedFile[],
+  promptTruncated: TruncatedFile | undefined,
+): TruncatedFile[] {
+  if (promptTruncated === undefined) return existing.map((entry) => ({ ...entry }));
+  const merged = existing.map((entry) => ({ ...entry }));
+  const index = merged.findIndex((entry) => entry.path === promptTruncated.path);
+  if (index < 0) {
+    merged.push({ ...promptTruncated });
+    return merged;
+  }
+  const current = merged[index];
+  if (current !== undefined) {
+    merged[index] = {
+      path: promptTruncated.path,
+      keptLines: Math.min(current.keptLines, promptTruncated.keptLines),
+      totalLines: Math.max(current.totalLines, promptTruncated.totalLines),
+    };
+  }
+  return merged;
+}
+
+function promptBudgetRisks(
+  pack: Pick<PromptPack, "omittedFiles" | "truncatedFile">,
+): string[] {
+  const parts: string[] = [];
+  if (pack.omittedFiles.length > 0) {
+    const paths = pack.omittedFiles.map((file) => file.path).join(", ");
+    parts.push(
+      `${pack.omittedFiles.length} file(s) omitted (prompt_budget) and not reviewed: ${paths}`,
+    );
+  }
+  if (pack.truncatedFile !== undefined) {
+    const truncated = pack.truncatedFile;
+    parts.push(
+      `${truncated.path} truncated at a line boundary (prompt_budget: ${truncated.keptLines} of ${truncated.totalLines} changed lines kept)`,
+    );
+  }
+  return parts.length === 0 ? [] : [`prompt budget: ${parts.join("; ")}`];
+}
+
 /** `1.2k` for thousands so the walkthrough note stays one short line. */
 function formatThousands(value: number): string {
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
@@ -246,7 +297,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   // `maxInlineComments` caps inline posting, not what the model may report: the
   // remainder belongs in the walkthrough (PLAN §6 noise cap).
   const findingCap = Math.max(MODEL_FINDING_CAP, options.config.budget.maxInlineComments);
-  const prompt = buildUserPrompt({
+  const promptPack = buildUserPromptPack({
     files: diff.files,
     skipped: diff.skipped,
     truncated: diff.truncated,
@@ -263,9 +314,16 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       : { priorWalkthrough: options.priorWalkthrough }),
     ...(context === undefined ? {} : { context }),
   });
+  const omittedPaths = new Set(promptPack.omittedFiles.map((file) => file.path));
+  const reviewedFiles = diff.files.filter((file) => !omittedPaths.has(file.path));
+  const truncatedFiles = mergePromptTruncation(diff.truncated, promptPack.truncatedFile);
+  const promptRisks = promptBudgetRisks(promptPack);
 
-  const response = await options.modelClient.complete({ system: SYSTEM_PROMPT, user: prompt });
-  const parsed = parseModelReview(response.content, diff.files, findingCap);
+  const response = await options.modelClient.complete({
+    system: SYSTEM_PROMPT,
+    user: promptPack.prompt,
+  });
+  const parsed = parseModelReview(response.content, reviewedFiles, findingCap);
   let modelFindings = filterFindings(parsed.findings, options.config, suppressed);
 
   // P2 (#22): one bounded refutation pass over the candidate findings. Tool
@@ -280,7 +338,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     if (candidates.length > 0) {
       const outcome = await verifyCandidates({
         candidates,
-        files: diff.files,
+        files: reviewedFiles,
         toolFindings,
         modelClient: options.modelClient,
       });
@@ -311,7 +369,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     }
   }
 
-  const risks = [...policyRisks, ...parsed.walkthrough.risks, ...tools.notes];
+  const risks = [...policyRisks, ...promptRisks, ...parsed.walkthrough.risks, ...tools.notes];
   if (verification !== undefined) {
     risks.push(
       `verifier: ${verification.candidates} candidate(s) checked — ${verification.confirmed} confirmed, ` +
@@ -406,7 +464,8 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
   const report = buildReport({
     files: diff.files,
     skipped: diff.skipped,
-    truncated: diff.truncated,
+    truncated: truncatedFiles,
+    promptOmittedFiles: promptPack.omittedFiles,
     findings,
     target: diff,
     model: {
@@ -426,11 +485,11 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     walkthroughFiles:
       parsed.walkthrough.files.length > 0
         ? parsed.walkthrough.files
-        : walkthroughFilesFor(diff.files),
+        : walkthroughFilesFor(reviewedFiles),
     diagram:
       parsed.walkthrough.diagram !== ""
         ? parsed.walkthrough.diagram
-        : diagramFor(diff.files, findings, diff.skipped.length),
+        : diagramFor(reviewedFiles, findings, diff.skipped.length + promptPack.omittedFiles.length),
     risks,
     assessment: parsed.walkthrough.assessment,
     testsRan,

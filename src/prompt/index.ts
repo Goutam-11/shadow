@@ -255,6 +255,14 @@ export interface PromptInput {
   dismissals?: readonly DismissedFinding[];
 }
 
+export interface PromptPack {
+  prompt: string;
+  /** Files fully omitted from `<diff>` to fit the token budget, with reason. */
+  omittedFiles: SkippedFile[];
+  /** Present when the last surviving file was cut at a line boundary. */
+  truncatedFile?: TruncatedFile;
+}
+
 export const DESCRIBE_SYSTEM_PROMPT = `You write a pull-request body for a solo maintainer's repository. Be dry. No praise, no emoji, no restating the diff line by line.
 
 Return ONE JSON object only, with no prose outside it and no markdown fences:
@@ -511,11 +519,19 @@ export function buildDescribePrompt(input: DescribePromptInput): string {
   return `${header}<diff>\n${body || "(no reviewable files)"}\n</diff>${tail}${omissionNote}\n`;
 }
 
-export function buildUserPrompt(input: PromptInput): string {
+/**
+ * Deterministic prompt packing (issue #48). Files are dropped whole in a
+ * documented order (lowest priority first: generated, docs, tests, source;
+ * largest first within a priority) until the prompt fits the input budget. If
+ * one file remains too large it is cut at a line boundary, never mid-line,
+ * and reported as truncated. The prompt itself only names omitted files as
+ * context; the pipeline merges the omissions into the report.
+ */
+export function buildUserPromptPack(input: PromptInput): PromptPack {
   // Defensive second layer: the pipeline redacts before building, and a direct
   // caller cannot accidentally render a gitleaks-matched line verbatim.
   const files = redactSecretLines(input.files, input.toolFindings);
-  const sections = files.map((file) => renderFile(file));
+  const rendered = files.map((file) => renderFileForPrompt(file));
   const instructions = input.instructions.trim() === "" ? "(none)" : input.instructions.trim();
   const tools = renderToolFindings(input.toolFindings);
   const notes = input.toolNotes.length
@@ -610,32 +626,164 @@ export function buildUserPrompt(input: PromptInput): string {
     "</truncated>",
   ].join("\n");
 
-  const omitted: string[] = [];
-  let body = sections.join("\n\n");
-  while (
-    sections.length > 1 &&
-    (header.length + body.length + tail.length) / CHARS_PER_TOKEN > PROMPT_TOKEN_BUDGET
-  ) {
-    const removed = sections.pop();
-    if (removed === undefined) break;
-    omitted.push(files[sections.length]?.path ?? "unknown");
-    body = sections.join("\n\n");
-  }
-  const omissionNote = omitted.length
-    ? `\n<prompt_budget_omitted>\n${omitted.map((path) => `- ${neutralisePromptFences(path)} (omitted from the prompt; tool findings still apply)`).join("\n")}\n</prompt_budget_omitted>`
-    : "";
-
-  let rendered = body || "(no reviewable files)";
   const maxChars = PROMPT_TOKEN_BUDGET * CHARS_PER_TOKEN;
-  if (header.length + rendered.length + tail.length + omissionNote.length > maxChars) {
-    const allowance = Math.max(
-      0,
-      maxChars - header.length - tail.length - omissionNote.length - 80,
+  const promptFor = (
+    kept: readonly RenderedFile[],
+    omitted: readonly SkippedFile[],
+    truncatedFile?: TruncatedFile,
+  ): string =>
+    assemblePrompt(
+      header,
+      kept.map((file) => file.section),
+      tail,
+      omitted,
+      truncatedFile,
     );
-    rendered = `${rendered.slice(0, allowance)}\n... [diff truncated to fit the prompt budget]`;
+
+  const dropOrder = [...rendered].sort((left, right) => {
+    const priority = promptPriority(left.path) - promptPriority(right.path);
+    if (priority !== 0) return priority;
+    if (left.section.length !== right.section.length) {
+      return right.section.length - left.section.length;
+    }
+    return left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
+  });
+
+  const omitted: SkippedFile[] = [];
+  const keptPaths = new Set(rendered.map((file) => file.path));
+  let kept = rendered;
+  let prompt = "";
+  let truncatedFile: TruncatedFile | undefined;
+  while (true) {
+    prompt = promptFor(kept, omitted);
+    if (prompt.length <= maxChars) break;
+
+    if (kept.length > 1) {
+      const next = dropOrder.find((candidate) => keptPaths.has(candidate.path));
+      if (next === undefined) break;
+      keptPaths.delete(next.path);
+      kept = kept.filter((candidate) => candidate.path !== next.path);
+      omitted.push({ path: next.path, reason: "prompt_budget" });
+      continue;
+    }
+
+    if (kept.length === 1) {
+      const only = kept[0];
+      if (only === undefined) break;
+      const truncated = truncateRenderedFile(only, omitted, header, tail, maxChars);
+      if (truncated !== undefined) {
+        prompt = truncated.prompt;
+        truncatedFile = truncated.truncatedFile;
+        break;
+      }
+      keptPaths.delete(only.path);
+      kept = [];
+      omitted.push({ path: only.path, reason: "prompt_budget" });
+      prompt = promptFor(kept, omitted);
+    }
+    break;
   }
 
-  return `${header}<diff>\n${rendered}\n</diff>${tail}${omissionNote}\n`;
+  return {
+    prompt,
+    omittedFiles: omitted,
+    ...(truncatedFile === undefined ? {} : { truncatedFile }),
+  };
+}
+
+export function buildUserPrompt(input: PromptInput): string {
+  return buildUserPromptPack(input).prompt;
+}
+
+const PROMPT_GENERATED = /^(?:dist|build|out|coverage)\/|\.min\.(?:js|css)$|\.map$|\.generated\./i;
+const PROMPT_DOCS = /(?:^|\/)docs\/|\.(?:md|mdx|rst|txt)$/i;
+const PROMPT_TESTS = /(?:^|\/)(?:tests?|specs?|__tests__)(?:\/|$)|\.(?:test|spec)\.[^/]+$/i;
+
+/** Higher keeps first: source (3) > tests (2) > docs (1) > generated (0). */
+function promptPriority(path: string): number {
+  if (PROMPT_GENERATED.test(path)) return 0;
+  if (PROMPT_DOCS.test(path)) return 1;
+  if (PROMPT_TESTS.test(path)) return 2;
+  return 3;
+}
+
+function renderOmissionNote(
+  omitted: readonly SkippedFile[],
+  truncatedFile: TruncatedFile | undefined,
+): string {
+  if (omitted.length === 0 && truncatedFile === undefined) return "";
+  const lines = [
+    ...omitted.map(
+      (file) =>
+        `- ${neutralisePromptFences(file.path)} (${file.reason}: omitted from the prompt; tool findings still apply)`,
+    ),
+    ...(truncatedFile === undefined
+      ? []
+      : [
+          `- ${neutralisePromptFences(truncatedFile.path)} (prompt_budget: partially shown; ${truncatedFile.keptLines} of ${truncatedFile.totalLines} changed lines kept)`,
+        ]),
+  ];
+  return `\n<prompt_budget_omitted>\n${lines.join("\n")}\n</prompt_budget_omitted>`;
+}
+
+function assemblePrompt(
+  header: string,
+  sections: readonly string[],
+  tail: string,
+  omitted: readonly SkippedFile[],
+  truncatedFile: TruncatedFile | undefined,
+): string {
+  const body = sections.length > 0 ? sections.join("\n\n") : "(no reviewable files)";
+  const note = renderOmissionNote(omitted, truncatedFile);
+  return `${header}<diff>\n${body}\n</diff>${tail}${note}\n`;
+}
+
+function countChangedBefore(rendered: RenderedFile, lineCount: number): number {
+  let count = 0;
+  for (const index of rendered.changedIndexes) {
+    if (index >= lineCount) break;
+    count += 1;
+  }
+  return count;
+}
+
+function truncateRenderedFile(
+  rendered: RenderedFile,
+  omitted: readonly SkippedFile[],
+  header: string,
+  tail: string,
+  maxChars: number,
+): { prompt: string; truncatedFile: TruncatedFile } | undefined {
+  let best: { prompt: string; truncatedFile: TruncatedFile } | undefined;
+  let low = 1;
+  let high = rendered.lines.length;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const keptLines = countChangedBefore(rendered, middle);
+    if (keptLines === 0) {
+      low = middle + 1;
+      continue;
+    }
+    const truncatedFile: TruncatedFile = {
+      path: rendered.path,
+      keptLines,
+      totalLines: rendered.totalChangedLines,
+    };
+    const prompt = assemblePrompt(
+      header,
+      [rendered.lines.slice(0, middle).join("\n")],
+      tail,
+      omitted,
+      truncatedFile,
+    );
+    if (prompt.length <= maxChars) {
+      best = { prompt, truncatedFile };
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return best;
 }
 
 /**
@@ -702,7 +850,17 @@ function renderTests(tests: TestEvidence): string {
   ].join("\n");
 }
 
-export function renderFile(file: DiffFile): string {
+interface RenderedFile {
+  path: string;
+  section: string;
+  lines: string[];
+  /** Line indices (in `lines`) that represent changed new-side or removed lines. */
+  changedIndexes: number[];
+  changedLines: number;
+  totalChangedLines: number;
+}
+
+function renderFileForPrompt(file: DiffFile): RenderedFile {
   const allLines =
     file.content === ""
       ? []
@@ -711,27 +869,56 @@ export function renderFile(file: DiffFile): string {
   const header = `## File: ${neutralisePromptFences(file.path)} (${file.status}; +${file.additions}/-${file.deletions})${
     file.truncated ? ` [truncated: ${file.keptLines}/${file.totalLines} changed lines]` : ""
   }`;
-  if (allLines.length === 0 && removedLines.length === 0) return `${header}\n(empty)`;
+  const lines: string[] = [header];
+  const changedIndexes: number[] = [];
+  if (allLines.length === 0 && removedLines.length === 0) {
+    lines.push("(empty)");
+    return {
+      path: file.path,
+      section: lines.join("\n"),
+      lines,
+      changedIndexes,
+      changedLines: 0,
+      totalChangedLines: Math.max(file.totalLines, 0),
+    };
+  }
 
-  const parts: string[] = [header];
   if (allLines.length > 0) {
     const selected = selectLines(allLines.length, file);
     const width = String(Math.max(...selected.map(({ line }) => line))).length;
-    const rendered = selected.map(({ line, gap }) => {
-      if (gap) return "...";
+    lines.push("__new file lines (changed lines marked +)__");
+    for (const { line, gap } of selected) {
+      if (gap) {
+        lines.push("...");
+        continue;
+      }
       const changed = file.ranges.some((range) => line >= range.start && line <= range.end);
-      return `${String(line).padStart(width, " ")} ${changed ? "+" : " "} ${allLines[line - 1] ?? ""}`;
-    });
-    parts.push("__new file lines (changed lines marked +)__", rendered.join("\n"));
+      if (changed) changedIndexes.push(lines.length);
+      lines.push(
+        `${String(line).padStart(width, " ")} ${changed ? "+" : " "} ${allLines[line - 1] ?? ""}`,
+      );
+    }
   }
   if (removedLines.length > 0) {
     const width = String(Math.max(...removedLines.map(({ line }) => line))).length;
-    const rendered = removedLines.map(
-      ({ line, text }) => `${String(line).padStart(width, " ")} - ${neutralisePromptFences(text)}`,
-    );
-    parts.push("__removed old-file lines (old line numbers, marked -)__", rendered.join("\n"));
+    lines.push("__removed old-file lines (old line numbers, marked -)__");
+    for (const { line, text } of removedLines) {
+      changedIndexes.push(lines.length);
+      lines.push(`${String(line).padStart(width, " ")} - ${neutralisePromptFences(text)}`);
+    }
   }
-  return parts.join("\n");
+  return {
+    path: file.path,
+    section: lines.join("\n"),
+    lines,
+    changedIndexes,
+    changedLines: changedIndexes.length,
+    totalChangedLines: Math.max(file.totalLines, changedIndexes.length),
+  };
+}
+
+export function renderFile(file: DiffFile): string {
+  return renderFileForPrompt(file).section;
 }
 
 function selectLines(

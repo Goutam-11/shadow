@@ -64,7 +64,14 @@ export interface Finding {
   carried?: "anchor-unchanged" | "anchor-unknown";
 }
 
-export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored" | "env";
+export type SkipReason =
+  | "lockfile"
+  | "generated"
+  | "vendor"
+  | "binary"
+  | "ignored"
+  | "env"
+  | "prompt_budget";
 
 export interface ReviewReport {
   version: 1;
