@@ -15,7 +15,7 @@ export function neutraliseMentions(value: string): string {
   for (const line of lines) {
     if (fence !== undefined) {
       rendered.push(line);
-      const closing = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
       if (
         closing !== undefined &&
         closing[0] === fence.char &&
@@ -37,7 +37,9 @@ export function neutraliseMentions(value: string): string {
 }
 
 function openingFence(line: string): { char: string; length: number } | undefined {
-  const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  // CommonMark allows up to three spaces before a fence; four is an indented
+  // code line and must not swallow the prose that follows it.
+  const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (match === null) return undefined;
   const marker = match[1] ?? "";
   const info = match[2] ?? "";

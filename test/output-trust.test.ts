@@ -163,6 +163,15 @@ describe("mention neutralisation in serialisers", () => {
     );
     // An unclosed fence is code to the end, matching GitHub's renderer.
     expect(neutraliseMentions("```\n@alice")).toBe("```\n@alice");
+    // Four-space indentation is not a CommonMark fence; later prose still matters.
+    expect(neutraliseMentions("    ```\n@alice")).toBe("    ```\n@\u200Balice");
+    // A closing fence must be fence-only; longer closers close, trailing text does not.
+    expect(neutraliseMentions("````\n@carol\n````\n@dave")).toBe(
+      "````\n@carol\n````\n@\u200Bdave",
+    );
+    expect(neutraliseMentions("```\n@carol\n``` trailing\n@dave")).toBe(
+      "```\n@carol\n``` trailing\n@dave",
+    );
   });
 
   test("inline comments neutralise title/body but keep code and suggestion replacement", () => {
