@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-16T13:01:20.446Z",
+  "generatedAt": "2026-12-16T13:04:35.413Z",
   "cases": {
     "caller-01": {
       "id": "caller-01",
@@ -377,7 +377,7 @@
       "inline": 0,
       "claims": 2,
       "anchored": 1,
-      "inputTokens": 2596,
+      "inputTokens": 2812,
       "ok": true
     },
     "feedback-01": {
@@ -433,7 +433,7 @@
     "inline": 15,
     "claims": 24,
     "anchored": 19,
-    "inputTokens": 58538,
+    "inputTokens": 58754,
     "recall": 1,
     "precision": 1,
     "anchorPrecision": 0.7916666666666666
