@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.ts";
@@ -170,6 +170,15 @@ describe("runTools", () => {
     write(root, "pyproject.toml", "[project]\nname = \"fixture\"\nversion = \"0.0.0\"\n");
     write(root, "src/bake.py", python);
     const config = loadConfig({ cwd: root, home: join(root, "home") }).config;
+    // Isolate the missing/crashed ruff binary; unrelated ambient linters on
+    // PATH must not decide whether this test finishes inside its timeout.
+    config.tools.eslint = "off";
+    config.tools.biome = "off";
+    config.tools.mypy = "off";
+    config.tools.semgrep = "off";
+    config.tools.gitleaks = "off";
+    config.tools.osv = "off";
+    config.tools.tests = "off";
 
     const result = runTools({
       cwd: root,
@@ -180,5 +189,18 @@ describe("runTools", () => {
 
     expect(result.findings).toEqual([]);
     expect(result.notes.some((note) => note.includes("ruff"))).toBe(true);
+
+    const crashedRuff = join(root, "crashed-ruff");
+    writeFileSync(crashedRuff, "#!/bin/sh\nexit 7\n");
+    chmodSync(crashedRuff, 0o755);
+    const crashed = runTools({
+      cwd: root,
+      files: [diffFile(python, [{ start: 1, end: 12 }])],
+      config,
+      paths: { ruff: crashedRuff },
+    });
+
+    expect(crashed.findings).toEqual([]);
+    expect(crashed.notes.some((note) => note.includes("ruff"))).toBe(true);
   });
 });
