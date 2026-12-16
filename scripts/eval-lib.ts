@@ -15,7 +15,7 @@ import {
   type FeedbackEntry,
   type ShadowConfig,
 } from "../src/config.ts";
-import { readDiff } from "../src/git.ts";
+import { readDiff, type DiffFile } from "../src/git.ts";
 import {
   createOpenCodeClient,
   type ModelClient,
@@ -190,14 +190,20 @@ export function estimatePromptTokens(request: Pick<ModelRequest, "system" | "use
   return Math.ceil((request.system.length + request.user.length) / 4);
 }
 
-function recordedClient(contents: readonly string[], captured: Captured): ModelClient {
+function recordedClient(
+  contents: readonly string[],
+  captured: Captured,
+  caseId: string,
+): ModelClient {
   let index = 0;
   return {
     async complete(request) {
       captured.requests.push(request);
       const content = contents[index];
       if (content === undefined) {
-        throw new Error(`unexpected extra model request (recorded ${contents.length})`);
+        throw new Error(
+          `case ${caseId}: model request #${index + 1} has no recorded response (${contents.length} supplied)`,
+        );
       }
       index += 1;
       captured.contents.push(content);
@@ -331,24 +337,35 @@ function recordedAnswerProse(response: unknown): string[] {
   return prose;
 }
 
+function expectedRequestCount(
+  mainContent: string,
+  files: readonly DiffFile[],
+  config: ShadowConfig,
+): number {
+  if (config.review.verify !== "candidates") return 1;
+  const parsed = parseModelReview(
+    mainContent,
+    files,
+    Math.max(20, config.budget.maxInlineComments),
+  );
+  const hasCandidate = parsed.findings.some(
+    (finding) => finding.severity === "blocker" || finding.severity === "major",
+  );
+  return hasCandidate ? 2 : 1;
+}
+
 function assertPrompts(input: {
   testCase: EvalCase;
   requests: readonly ModelRequest[];
+  expectedRequests: number;
   promptFiles: readonly string[];
   config: ShadowConfig;
-  mode: EvalOptions["mode"];
 }): void {
   const { testCase, requests, config } = input;
   const caseId = testCase.id;
-  const expectedRequests =
-    testCase.verifyResponse === undefined
-      ? 1
-      : input.mode === "recorded"
-        ? 2
-        : Math.min(Math.max(requests.length, 1), 2);
-  if (requests.length !== expectedRequests) {
+  if (requests.length !== input.expectedRequests) {
     throw new Error(
-      `prompt assertion failed for ${caseId}: expected ${expectedRequests} model request(s), got ${requests.length}`,
+      `prompt assertion failed for ${caseId}: expected ${input.expectedRequests} model request(s), got ${requests.length}`,
     );
   }
   const main = requests[0];
@@ -521,6 +538,7 @@ async function runCase(
       JSON.stringify(testCase.response),
       ...(testCase.verifyResponse === undefined ? [] : [JSON.stringify(testCase.verifyResponse)]),
     ];
+    let expectedRequests = 1;
     let client: ModelClient;
     if (options.mode === "live") {
       if (options.apiKey === undefined || options.apiKey === "") {
@@ -528,7 +546,18 @@ async function runCase(
       }
       client = liveClient(options.apiKey, captured);
     } else {
-      client = recordedClient(recordedContents, captured);
+      expectedRequests = expectedRequestCount(
+        JSON.stringify(testCase.response),
+        diff.files,
+        config,
+      );
+      if (recordedContents.length !== expectedRequests) {
+        throw new Error(
+          `expected ${expectedRequests} model response(s), got ${recordedContents.length}` +
+            (expectedRequests === 2 ? " (verifier needs verifyResponse)" : ""),
+        );
+      }
+      client = recordedClient(recordedContents, captured, testCase.id);
     }
 
     const result = await reviewLocal({
@@ -546,12 +575,15 @@ async function runCase(
     });
     if (result.code !== 0) throw new Error(`case ${testCase.id}: review failed with exit ${result.code}`);
 
+    if (options.mode === "live") {
+      expectedRequests = expectedRequestCount(captured.contents[0] ?? "", diff.files, config);
+    }
     assertPrompts({
       testCase,
       requests: captured.requests,
+      expectedRequests,
       promptFiles: diff.files.map((file) => file.path),
       config,
-      mode: options.mode,
     });
 
     const inputTokens =

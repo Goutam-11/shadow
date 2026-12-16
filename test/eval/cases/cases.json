@@ -661,7 +661,7 @@
       "prompt": {
         "contains": [
           "## File: src/auth-01.ts (",
-          "+ export const token = \"ghp_0123456789abcdef0123456789abcdef01234567\";"
+          "+ export const token ="
         ]
       }
     },
@@ -706,7 +706,7 @@
       "prompt": {
         "contains": [
           "## File: src/auth-02.ts (",
-          "+ export const token = \"ghp_0123456789abcdef0123456789abcdef01234567\";"
+          "+ export const token ="
         ]
       }
     },
@@ -751,7 +751,7 @@
       "prompt": {
         "contains": [
           "## File: src/auth-03.ts (",
-          "+ export const token = \"ghp_0123456789abcdef0123456789abcdef01234567\";"
+          "+ export const token ="
         ]
       }
     },

@@ -27,6 +27,17 @@ test(
     );
     expect(auto.totals.inputTokens).toBeGreaterThan(off.totals.inputTokens);
 
+    const baseline = JSON.parse(
+      readFileSync(join(import.meta.dir, "baseline.json"), "utf8"),
+    ) as { totals: { inputTokens: number } };
+    expect(off.totals.inputTokens).toBe(baseline.totals.inputTokens);
+    expect(off.totals.inputTokens).toBeGreaterThan(off.totals.cases * 1_200);
+    for (const id of ["caller-01", "null-01"]) {
+      const offCase = off.cases.find((testCase) => testCase.id === id);
+      const autoCase = auto.cases.find((testCase) => testCase.id === id);
+      expect(autoCase?.inputTokens ?? 0).toBeGreaterThan(offCase?.inputTokens ?? 0);
+    }
+
     const data = JSON.parse(
       readFileSync(join(import.meta.dir, "cases", "cases.json"), "utf8"),
     ) as { cases: Array<{ id: string; prompt?: unknown }> };
