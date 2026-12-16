@@ -25,15 +25,26 @@ export function neutraliseMentions(value: string): string {
       }
       continue;
     }
-    const opening = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)?.[1];
+    const opening = openingFence(line);
     if (opening !== undefined) {
       rendered.push(line);
-      fence = { char: opening[0] ?? "`", length: opening.length };
+      fence = opening;
       continue;
     }
     rendered.push(neutraliseInline(line));
   }
   return rendered.join("\n");
+}
+
+function openingFence(line: string): { char: string; length: number } | undefined {
+  const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  if (match === null) return undefined;
+  const marker = match[1] ?? "";
+  const info = match[2] ?? "";
+  // CommonMark forbids backticks in a backtick fence's info string; a line
+  // like ```foo``` and @user is an inline code span followed by prose.
+  if (marker[0] === "`" && info.includes("`")) return undefined;
+  return { char: marker[0] ?? "`", length: marker.length };
 }
 
 function neutraliseInline(line: string): string {

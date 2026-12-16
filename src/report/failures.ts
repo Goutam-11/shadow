@@ -7,6 +7,8 @@ import { shortSha } from "./text.ts";
  * review, so each of these says plainly what did not happen.
  */
 export function renderFailureComment(input: { headSha: string; message: string }): string {
+  // Idempotent: classifyFailure neutralises for check summaries, while direct
+  // callers of this serialiser may still pass raw model text.
   return [
     errorMarker(input.headSha),
     brandLine(),

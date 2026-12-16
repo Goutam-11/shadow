@@ -24,6 +24,8 @@ export class ActionError extends Error {
 }
 
 export function classifyFailure(error: unknown): { stage: "github" | "model" | "tools"; message: string } {
+  // Messages are neutralised here as well as in the failure serialiser because
+  // the action's check summary renders failure.message directly.
   if (error instanceof ModelError) {
     return { stage: "model", message: neutraliseMentions(error.message) };
   }

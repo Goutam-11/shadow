@@ -155,6 +155,16 @@ describe("mention neutralisation in serialisers", () => {
     );
   });
 
+  test("fence edge cases do not leave prose mentions live", () => {
+    expect(neutraliseMentions("```foo``` and @alice")).toBe("```foo``` and @\u200Balice");
+    expect(neutraliseMentions("``@alice`` and @bob")).toBe("``@alice`` and @\u200Bbob");
+    expect(neutraliseMentions("~~~\nconst x = '@carol';\n~~~\n@dave")).toBe(
+      "~~~\nconst x = '@carol';\n~~~\n@\u200Bdave",
+    );
+    // An unclosed fence is code to the end, matching GitHub's renderer.
+    expect(neutraliseMentions("```\n@alice")).toBe("```\n@alice");
+  });
+
   test("inline comments neutralise title/body but keep code and suggestion replacement", () => {
     const rendered = renderInlineComment(mentionFinding);
 
