@@ -55,7 +55,7 @@ const mentionFinding: Finding = {
 function mentionReport(): ReviewReport {
   return {
     version: 1,
-    tool: { name: "shadow", version: "1.0.0" },
+    tool: { name: "shadow", version: "1.0.1" },
     target: {
       mode: "local",
       headSha: "a".repeat(40),

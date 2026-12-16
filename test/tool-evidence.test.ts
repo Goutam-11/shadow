@@ -347,7 +347,7 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
     const findings = syntheticFindings(300);
     const report: ReviewReport = {
       version: 1,
-      tool: { name: "shadow", version: "1.0.0" },
+      tool: { name: "shadow", version: "1.0.1" },
       target: { mode: "local", headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
       generatedAt: new Date().toISOString(),
       model: null,
@@ -383,7 +383,7 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
     const findings = syntheticFindings(300);
     const report: ReviewReport = {
       version: 1,
-      tool: { name: "shadow", version: "1.0.0" },
+      tool: { name: "shadow", version: "1.0.1" },
       target: { mode: "local", headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
       generatedAt: new Date().toISOString(),
       model: null,
@@ -428,7 +428,7 @@ describe("bounded tool evidence in prompts and the walkthrough", () => {
     const findings = syntheticFindings(1);
     const report: ReviewReport = {
       version: 1,
-      tool: { name: "shadow", version: "1.0.0" },
+      tool: { name: "shadow", version: "1.0.1" },
       target: { mode: "local", headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
       generatedAt: new Date().toISOString(),
       model: null,
