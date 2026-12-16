@@ -24,6 +24,11 @@ export function buildReport(input: {
   files: readonly DiffFile[];
   skipped: readonly SkippedFile[];
   truncated: readonly TruncatedFile[];
+  /**
+   * Files the prompt budget omitted. They are merged into `diff.filesSkipped`
+   * with reason `prompt_budget` and are never counted as reviewed.
+   */
+  promptOmittedFiles?: readonly SkippedFile[];
   findings: readonly Finding[];
   target: { headSha: string; baseRef: string; mergeBase: string };
   pr?: ReviewTarget;
@@ -41,13 +46,24 @@ export function buildReport(input: {
   verification?: ReviewReport["verification"];
 }): ReviewReport {
   const counts = countSeverities(input.findings);
+  const promptOmitted = input.promptOmittedFiles ?? [];
+  const omittedPaths = new Set(promptOmitted.map((file) => file.path));
+  const reviewedFiles = input.files.filter((file) => !omittedPaths.has(file.path));
+  const skipped = [...input.skipped];
+  const skippedPaths = new Set(skipped.map((file) => file.path));
+  for (const file of promptOmitted) {
+    if (skippedPaths.has(file.path)) continue;
+    skipped.push(file);
+    skippedPaths.add(file.path);
+  }
+  const truncated = input.truncated.filter((file) => !omittedPaths.has(file.path));
   const effort = effortFor({
-    changedLines: input.files.reduce((sum, file) => sum + file.keptLines, 0),
-    files: input.files.length,
-    newFiles: input.files.filter((file) => file.status === "added").length,
-    touchesSecurity: input.files.some((file) => SECURITY_PATH.test(file.path)),
-    touchesMigration: input.files.some((file) => MIGRATION_PATH.test(file.path)),
-    filesOutsideSrc: input.files.filter((file) => !file.path.startsWith("src/")).length,
+    changedLines: reviewedFiles.reduce((sum, file) => sum + file.keptLines, 0),
+    files: reviewedFiles.length,
+    newFiles: reviewedFiles.filter((file) => file.status === "added").length,
+    touchesSecurity: reviewedFiles.some((file) => SECURITY_PATH.test(file.path)),
+    touchesMigration: reviewedFiles.some((file) => MIGRATION_PATH.test(file.path)),
+    filesOutsideSrc: reviewedFiles.filter((file) => !file.path.startsWith("src/")).length,
   });
 
   return {
@@ -73,9 +89,9 @@ export function buildReport(input: {
     generatedAt: new Date().toISOString(),
     model: input.model,
     diff: {
-      filesReviewed: input.files.length,
-      filesSkipped: input.skipped.map((file) => ({ path: file.path, reason: file.reason })),
-      truncated: input.truncated.map((file) => ({ ...file })),
+      filesReviewed: reviewedFiles.length,
+      filesSkipped: skipped.map((file) => ({ path: file.path, reason: file.reason })),
+      truncated: truncated.map((file) => ({ ...file })),
     },
     ...(input.context === undefined ? {} : { context: input.context }),
     summary: {
@@ -85,14 +101,14 @@ export function buildReport(input: {
       risk: mergeRiskFor({
         counts,
         securityFindings: input.findings.filter((finding) => finding.category === "security").length,
-        skippedFiles: input.skipped.length,
-        truncatedFiles: input.truncated.length,
+        skippedFiles: skipped.length,
+        truncatedFiles: truncated.length,
         testsRan: input.testsRan ?? false,
       }),
       counts,
     },
     walkthrough: {
-      files: [...input.walkthroughFiles],
+      files: input.walkthroughFiles.filter((file) => !omittedPaths.has(file.path)),
       diagram: input.diagram,
       risks: [...input.risks],
       assessment: [...(input.assessment ?? [])],

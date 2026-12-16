@@ -8,7 +8,14 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
  */
 
 export type FileStatus = "added" | "modified" | "deleted";
-export type SkipReason = "lockfile" | "generated" | "vendor" | "binary" | "ignored" | "env";
+export type SkipReason =
+  | "lockfile"
+  | "generated"
+  | "vendor"
+  | "binary"
+  | "ignored"
+  | "env"
+  | "prompt_budget";
 
 export interface ChangedRange {
   /** 1-based, inclusive, in the NEW file. */

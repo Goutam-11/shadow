@@ -177,7 +177,7 @@ interface ReviewReport {
   } | null;
   diff: {
     filesReviewed: number;
-    filesSkipped: Array<{ path: string; reason: 'lockfile' | 'generated' | 'vendor' | 'binary' | 'ignored' | 'env' }>;
+    filesSkipped: Array<{ path: string; reason: 'lockfile' | 'generated' | 'vendor' | 'binary' | 'ignored' | 'env' | 'prompt_budget' }>;
     truncated: Array<{ path: string; keptLines: number; totalLines: number }>;
   };
   summary: {
@@ -464,12 +464,18 @@ minimal   none of the above, with a test run
 inputBudget = min(150_000, floor(contextWindow * 0.15) - outputCap)
 perFileCap  = 500 changed lines            (D15)
 if estimatedInput > inputBudget:
-    drop largest files first, priority source > tests > docs > generated-drop
-    record each drop in diff.truncated / diff.filesSkipped
+    drop whole files deterministically: lowest priority first
+        generated < docs < tests < source, largest rendered section first
+        within a priority, path as the tie-break
+    never slice a file mid-line; if one file still exceeds the budget,
+        cut it at a line boundary and count its kept/removed changed lines
+    record omitted files in diff.filesSkipped (reason prompt_budget) and
+        any partial file in diff.truncated; warn in the walkthrough
+    omitted files are not counted in diff.filesReviewed or walkthrough.files
 outputCap = 8_000 tokens
 ```
 
-The input budget reserves the 8k completion before packing; otherwise a full input prompt plus the completion can exceed the window.
+The input budget reserves the 8k completion before packing; otherwise a full input prompt plus the completion can exceed the window. The rendered size includes both new-side content and removed old-side lines (issue #46). The prompt's `<prompt_budget_omitted>` block names every omitted or partially shown file; the report carries the same paths (`prompt_budget` reason in `filesSkipped`, or `truncated` with kept/total changed lines).
 
 The 8k cap is **content**, not reasoning. On the Go reasoning models `completion_tokens` includes `reasoning_tokens`, so the client sends `reasoning_effort: "none"` (and negotiates it away on a 400) rather than let the model spend the whole cap thinking. Measured on the phase-3 diff: omitted → 8,000 reasoning tokens and empty content; `"none"` → 3.6k completion tokens of JSON in 32 s.
 
