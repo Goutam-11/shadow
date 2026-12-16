@@ -1,4 +1,5 @@
 import type { DiffFile } from "../git.ts";
+import type { RepoContext } from "../context.ts";
 import { ModelError, type ModelClient, type ModelUsage } from "../model.ts";
 import { VERIFY_SYSTEM_PROMPT, buildVerifyPrompt } from "../prompt.ts";
 import {
@@ -55,6 +56,10 @@ export async function verifyCandidates(input: {
   files: readonly DiffFile[];
   /** Deterministic findings inside the diff; passed as evidence, never verified. */
   toolFindings: readonly Finding[];
+  /** Bounded read-only repo context excerpts; untrusted evidence. */
+  context?: RepoContext;
+  /** PR title/body; untrusted intent context. */
+  prIntent?: { title: string; body: string };
   modelClient: ModelClient;
 }): Promise<VerificationOutcome> {
   if (input.candidates.length === 0) {
@@ -69,6 +74,8 @@ export async function verifyCandidates(input: {
       candidates: input.candidates,
       files: input.files,
       toolFindings: input.toolFindings,
+      ...(input.context === undefined ? {} : { context: input.context }),
+      ...(input.prIntent === undefined ? {} : { prIntent: input.prIntent }),
     }),
   });
 

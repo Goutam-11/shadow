@@ -497,6 +497,12 @@ ceiling halves to 20 reviews/hour. The guard has not been
 implemented yet (§9 phase 5); when it lands, its "stop before the model call"
 error must propagate out of the verifier too. A verifier that cannot run fails
 the review visibly — it is never skipped silently.
+When `review.context: auto`, the verifier also receives the candidate-relevant
+repo-context excerpts (same untrusted `<repo_context>` fence, prioritised for
+candidate references and bounded to about 4k tokens) and the untrusted
+`<pr_intent>` block, so a cross-file candidate is not rejected merely because
+its hunk lacks the caller/callee. It still returns only verdicts by candidate id
+and cannot add a finding, path or line.
 
 **Noise cap**: inline only `blocker` findings and `major` findings that carry a committable suggestion, at most `budget.maxInlineComments` (**default 5**, hard cap 20; values above it are clamped). Minors, nits, prose-only majors and candidates past the cap go into one collapsed findings section in the walkthrough; every finding still appears as a check annotation. Tests pin a repo raising the cap above 20 to exactly 20.
 
