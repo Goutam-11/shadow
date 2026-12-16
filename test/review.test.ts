@@ -716,6 +716,75 @@ describe("shadow review — verifier pass (P2 #22)", () => {
     }
   });
 
+  test("context: auto gives the verifier the repo context and PR intent", async () => {
+    const fixture = verifierFixture();
+    fixture.config.review.context = "auto";
+    fixture.config.tools.eslint = "off";
+    fixture.config.tools.biome = "off";
+    fixture.config.tools.ruff = "off";
+    fixture.config.tools.mypy = "off";
+    fixture.config.tools.semgrep = "off";
+    fixture.config.tools.gitleaks = "off";
+    fixture.config.tools.osv = "off";
+    const prompts: string[] = [];
+    let calls = 0;
+    const client: ModelClient = {
+      async complete(request) {
+        prompts.push(request.user);
+        calls += 1;
+        if (calls === 1) {
+          return {
+            content: fixture.content,
+            usage: { inputTokens: 48213, outputTokens: 3120 },
+            model: "deepseek-v4.1-flash",
+            attempts: 1,
+          };
+        }
+        return {
+          content: verdictContent(
+            fixture.blockerId,
+            "confirmed",
+            "src/manifest.ts shows bake() reads the manifest before the write",
+          ),
+          usage: { inputTokens: 400, outputTokens: 80 },
+          model: "deepseek-v4.1-flash",
+          attempts: 1,
+        };
+      },
+    };
+    try {
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: client,
+        format: "json",
+        toolPaths: {},
+        prIntent: {
+          title: "feat: reorder install",
+          body: "Bake after writing the manifest, or explain why the order changed.",
+        },
+      });
+
+      expect(calls).toBe(2);
+      const verifierPrompt = prompts[1] ?? "";
+      expect(verifierPrompt).toContain("<repo_context>");
+      expect(verifierPrompt.match(/<repo_context>/g)?.length).toBe(1);
+      expect(verifierPrompt).toContain("## File: src/manifest.ts:");
+      expect(verifierPrompt).toContain("readManifest");
+      expect(verifierPrompt).toContain("<pr_intent>");
+      expect(verifierPrompt).toContain("Title: feat: reorder install");
+      expect(verifierPrompt).toContain("Bake after writing the manifest");
+      expect(verifierPrompt).not.toContain("<repo_instructions>");
+      expect(verifierPrompt).toContain(fixture.blockerId);
+      expect(review.report.verification?.confirmed).toBe(1);
+      expect(review.report.findings.some((finding) => finding.rule === "logic/ordering")).toBe(
+        true,
+      );
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
   test("verify off (the default) makes exactly one model call", async () => {
     const fixture = verifierFixture();
     try {

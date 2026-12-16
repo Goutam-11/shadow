@@ -340,6 +340,8 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         candidates,
         files: reviewedFiles,
         toolFindings,
+        ...(context === undefined ? {} : { context }),
+        ...(options.prIntent === undefined ? {} : { prIntent: options.prIntent }),
         modelClient: options.modelClient,
       });
       const applied = applyVerdicts(modelFindings, outcome.verdicts);
