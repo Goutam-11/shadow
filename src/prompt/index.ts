@@ -902,8 +902,12 @@ function renderVerifyRepoContext(
     REPO_CONTEXT_INTRO.length +
     "\n\n".length +
     "\n</repo_context>".length;
-  // Leave room for the optional in-block omission count note.
-  const budget = MAX_VERIFY_CONTEXT_CHARS - baseLength - 120;
+  // Reserve exactly the worst-case in-block omission note length (plus its
+  // separator) so the emitted block can never exceed the cap.
+  const omissionNote = (count: number): string =>
+    `[${count} more context excerpt${count === 1 ? "" : "s"} omitted to keep the verifier prompt bounded]`;
+  const omissionReserve = omissionNote(ordered.length).length + 2;
+  const budget = MAX_VERIFY_CONTEXT_CHARS - baseLength - omissionReserve;
   const blocks: string[] = [];
   let used = 0;
   let omitted = 0;
@@ -941,9 +945,7 @@ function renderVerifyRepoContext(
   }
   if (blocks.length === 0) return "";
   if (omitted > 0) {
-    blocks.push(
-      `[${omitted} more context excerpt${omitted === 1 ? "" : "s"} omitted to keep the verifier prompt bounded]`,
-    );
+    blocks.push(omissionNote(omitted));
   }
   return [
     "<repo_context>",
