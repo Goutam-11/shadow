@@ -198,6 +198,30 @@ describe("prompt budget packing — issue #48", () => {
     expect(result.prompt).toContain("removed old row 0");
   });
 
+  test("a file whose first changed line alone exceeds the budget is omitted", () => {
+    const line = `export const giant = "${"g".repeat(MAX_PROMPT_CHARS + 1000)}";\n`;
+    const giant: DiffFile = {
+      path: "src/giant.ts",
+      status: "modified",
+      additions: 1,
+      deletions: 0,
+      content: line,
+      ranges: [{ start: 1, end: 1 }],
+      truncated: false,
+      keptLines: 1,
+      totalLines: 1,
+    };
+    const result = pack([giant]);
+
+    expect(result.truncatedFile).toBeUndefined();
+    expect(result.omittedFiles).toEqual([
+      { path: "src/giant.ts", reason: "prompt_budget" },
+    ]);
+    expect(result.prompt.length).toBeLessThanOrEqual(MAX_PROMPT_CHARS);
+    expect(result.prompt).toContain("src/giant.ts (prompt_budget: omitted from the prompt");
+    expect(result.prompt).not.toContain("gggggggggg");
+  });
+
   test("buildReport never counts or lists prompt-omitted files as reviewed", () => {
     const reviewed: DiffFile = bigFile("src/a.ts", 1, 10);
     const omitted: DiffFile = bigFile("src/b.ts", 1, 10);

@@ -754,7 +754,15 @@ function truncateRenderedFile(
   tail: string,
   maxChars: number,
 ): { prompt: string; truncatedFile: TruncatedFile } | undefined {
-  let best: { prompt: string; truncatedFile: TruncatedFile } | undefined;
+  // Search with the longest possible note (keptLines = totalLines) so prompt
+  // length is strictly monotonic in the prefix line count regardless of how
+  // many decimal digits keptLines happens to need.
+  const searchTruncated: TruncatedFile = {
+    path: rendered.path,
+    keptLines: rendered.totalChangedLines,
+    totalLines: rendered.totalChangedLines,
+  };
+  let bestMiddle = 0;
   let low = 1;
   let high = rendered.lines.length;
   while (low <= high) {
@@ -764,6 +772,34 @@ function truncateRenderedFile(
       low = middle + 1;
       continue;
     }
+    const prompt = assemblePrompt(
+      header,
+      [rendered.lines.slice(0, middle).join("\n")],
+      tail,
+      omitted,
+      searchTruncated,
+    );
+    if (prompt.length <= maxChars) {
+      bestMiddle = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+
+  // The real note may be a few digits shorter than the search note; scan
+  // upward from the conservative best to use any space that opens up.
+  const firstChanged = rendered.changedIndexes[0];
+  const start =
+    bestMiddle > 0
+      ? bestMiddle
+      : firstChanged === undefined
+        ? rendered.lines.length + 1
+        : firstChanged + 1;
+  let best: { prompt: string; truncatedFile: TruncatedFile } | undefined;
+  for (let length = start; length <= rendered.lines.length; length += 1) {
+    const keptLines = countChangedBefore(rendered, length);
+    if (keptLines === 0) continue;
     const truncatedFile: TruncatedFile = {
       path: rendered.path,
       keptLines,
@@ -771,17 +807,13 @@ function truncateRenderedFile(
     };
     const prompt = assemblePrompt(
       header,
-      [rendered.lines.slice(0, middle).join("\n")],
+      [rendered.lines.slice(0, length).join("\n")],
       tail,
       omitted,
       truncatedFile,
     );
-    if (prompt.length <= maxChars) {
-      best = { prompt, truncatedFile };
-      low = middle + 1;
-    } else {
-      high = middle - 1;
-    }
+    if (prompt.length > maxChars) break;
+    best = { prompt, truncatedFile };
   }
   return best;
 }
