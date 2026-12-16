@@ -66,12 +66,12 @@ Three details that decide whether it works:
 - **Both triggers are required** for the full feature set: `pull_request` for
   the automatic review, `issue_comment` for `@shadow review|describe|ask`.
 - **Pin a ref.** `@v1` is the moving major tag: it currently resolves to
-  `v1.0.0` and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
+  `v1.0.1` and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
   advertise. The call resolves your ref to a commit per run: the workflow
   checks out shadow with `job.workflow_repository` at `job.workflow_sha` and
   logs `resolved shadow source: Goutam-11/shadow@<sha>`. The caller's PR ref or
   default branch never selects shadow's source, so the source is the pinned
-  workflow's commit, not something in your repo. Pin `v1.0.0` or a commit SHA
+  workflow's commit, not something in your repo. Pin `v1.0.1` or a commit SHA
   if you want an exact, immutable ref; with `@v1`, a later tag move changes the
   source on the next run.
 
@@ -282,7 +282,7 @@ review agree about the same code.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `workflow not found` | wrong ref, or the shadow repo is not public | use `@v1`, `@v1.0.0` or a SHA; the repo is `Goutam-11/shadow` (public) |
+| `workflow not found` | wrong ref, or the shadow repo is not public | use `@v1`, `@v1.0.1` or a SHA; the repo is `Goutam-11/shadow` (public) |
 | Review job runs but posts nothing | caller's `permissions` block missing or too narrow | move the block onto the calling job, as in step 2 |
 | `shadow could not review this PR: model …` + failed check | `OPENCODE_API_KEY` not set in the calling repo, or the model allowance is exhausted | `gh secret set OPENCODE_API_KEY`, or wait for the allowance window |
 | `osv: skipped — not installed` | the binary is absent; a local run has no install step | use `review.yml` in CI, or install the pinned `osv-scanner` 2.7.1 |
