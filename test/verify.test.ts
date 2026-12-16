@@ -536,4 +536,54 @@ describe("verifier request", () => {
     expect(prompt).toContain("more context excerpt");
     expect(prompt).not.toContain("src/big-3.ts");
   });
+
+  test("a single excerpt larger than the cap is truncated at a line boundary, not dropped", async () => {
+    const candidate = finding({
+      path: "src/pricing.ts",
+      line: 42,
+      body: "total() returns cents; receipt() formats dollars.",
+      evidence: "model: cross-file read of src/huge-context.ts:1",
+    });
+    const content = Array.from(
+      { length: 120 },
+      (_, line) =>
+        line === 0
+          ? "const support = total(items);"
+          : `const filler_${line} = "${"v".repeat(200)}";`,
+    ).join("\n");
+    const context = repoContext([
+      {
+        path: "src/huge-context.ts",
+        reason: "caller",
+        detail: "calls total from src/pricing.ts",
+        start: 1,
+        end: 120,
+        content,
+      },
+    ]);
+    const fake = clientReturning(
+      response(
+        JSON.stringify({
+          verdicts: [{ id: candidate.id, verdict: "confirmed", reason: "supported by context" }],
+        }),
+      ),
+    );
+
+    await verifyCandidates({
+      candidates: [candidate],
+      files: [file],
+      toolFindings: [],
+      context,
+      modelClient: fake.client,
+    });
+
+    const prompt = fake.users[0] ?? "";
+    expect(prompt.match(/<repo_context>/g)?.length).toBe(1);
+    expect(prompt).toContain("## File: src/huge-context.ts:1-120 (calls total from src/pricing.ts)");
+    expect(prompt).toContain("const support = total(items);");
+    expect(prompt).toContain("[excerpt truncated to fit the verifier context bound]");
+    const blockStart = prompt.indexOf("<repo_context>");
+    const blockEnd = prompt.indexOf("</repo_context>") + "</repo_context>".length;
+    expect(blockEnd - blockStart).toBeLessThanOrEqual(MAX_VERIFY_CONTEXT_CHARS + 120);
+  });
 });

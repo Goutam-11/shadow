@@ -888,8 +888,8 @@ function renderVerifyRepoContext(
     .join("\n");
   const relevant = context.excerpts.filter(
     (excerpt) =>
-      candidateText.includes(excerpt.path) ||
-      candidates.some((candidate) => excerpt.detail.includes(candidate.path)),
+      mentionsPath(candidateText, excerpt.path) ||
+      candidates.some((candidate) => mentionsPath(excerpt.detail, candidate.path)),
   );
   const relevantSet = new Set(relevant);
   const ordered = [
@@ -902,7 +902,14 @@ function renderVerifyRepoContext(
   let omitted = 0;
   for (const excerpt of ordered) {
     const block = renderContextExcerpt(excerpt);
-    if (used + block.length + 2 > MAX_VERIFY_CONTEXT_CHARS) {
+    const remaining = MAX_VERIFY_CONTEXT_CHARS - used - 2;
+    if (block.length > remaining) {
+      const truncated = truncateContextBlock(block, remaining);
+      if (truncated !== undefined) {
+        blocks.push(truncated);
+        used += truncated.length + 2;
+        continue;
+      }
       omitted += 1;
       continue;
     }
@@ -922,6 +929,35 @@ function renderVerifyRepoContext(
     blocks.join("\n\n"),
     "</repo_context>",
   ].join("\n");
+}
+
+function mentionsPath(text: string, path: string): boolean {
+  if (path === "") return false;
+  const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w./-])${escaped}(?![\\w./-])`).test(text);
+}
+
+/**
+ * Cut an oversized excerpt block at a line boundary while keeping its
+ * `## File:` header; return undefined only when even the header plus one line
+ * cannot fit.
+ */
+function truncateContextBlock(block: string, maxChars: number): string | undefined {
+  if (maxChars <= 0) return undefined;
+  const marker = "\n[excerpt truncated to fit the verifier context bound]";
+  const lines = block.split("\n");
+  const header = lines[0];
+  if (header === undefined) return undefined;
+  if (header.length + marker.length >= maxChars) return undefined;
+  const kept = [header];
+  let used = header.length;
+  for (const line of lines.slice(1)) {
+    if (used + 1 + line.length + marker.length > maxChars) break;
+    kept.push(line);
+    used += 1 + line.length;
+  }
+  if (kept.length <= 1) return undefined;
+  return `${kept.join("\n")}${marker}`;
 }
 
 /** Dismissals are reasons from the maintainer: bounded, escaped, fenced as data. */
