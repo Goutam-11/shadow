@@ -1,4 +1,9 @@
 import { brandLine } from "./markers.ts";
+import {
+  neutraliseFindingMentions,
+  neutraliseMentions,
+  neutraliseReportMentions,
+} from "./mentions.ts";
 import { assessmentLines, severityHeading, shortSha } from "./text.ts";
 import type { ReviewReport, WalkthroughDelta, WalkthroughExtras } from "./types.ts";
 
@@ -12,7 +17,20 @@ export const WALKTHROUGH_TRUNCATED = "walkthrough truncated";
  * body: they are posted inline. Only findings that could not be posted inline,
  * or that exceeded the noise cap, appear here.
  */
-export function renderWalkthrough(report: ReviewReport, extras: WalkthroughExtras): string {
+export function renderWalkthrough(reportInput: ReviewReport, extrasInput: WalkthroughExtras): string {
+  const report = neutraliseReportMentions(reportInput);
+  const extras: WalkthroughExtras = {
+    ...extrasInput,
+    ...(extrasInput.extraFindings === undefined
+      ? {}
+      : { extraFindings: extrasInput.extraFindings.map(neutraliseFindingMentions) }),
+    ...(extrasInput.inlineFailures === undefined
+      ? {}
+      : { inlineFailures: extrasInput.inlineFailures.map(neutraliseFindingMentions) }),
+    ...(extrasInput.warnings === undefined
+      ? {}
+      : { warnings: extrasInput.warnings.map((warning) => neutraliseMentions(warning)) }),
+  };
   const counts = report.summary.counts;
   const heading = severityHeading(counts) || "clean";
 

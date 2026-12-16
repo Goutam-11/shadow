@@ -4,6 +4,7 @@ import type { ModelClient } from "../model.ts";
 import { ASK_SYSTEM_PROMPT, DESCRIBE_SYSTEM_PROMPT, buildAskPrompt, buildDescribePrompt } from "../prompt.ts";
 import {
   DESCRIBE_MARKER,
+  neutraliseMentions,
   renderDescribeBody,
   type DescribeContent,
   type DescribeOutput,
@@ -69,10 +70,7 @@ export async function askLocal(options: AskOptions): Promise<AskResult> {
 
 /** Plain text, no pings: an @-mention from a malicious diff must not notify anyone. */
 export function cleanAnswer(value: string): string {
-  return value
-    .trim()
-    .replace(/@(?=[A-Za-z0-9_-])/g, "@\u200B")
-    .slice(0, 4_000);
+  return neutraliseMentions(value.trim()).slice(0, 4_000);
 }
 
 export class DescribeOutputError extends Error {
@@ -164,7 +162,7 @@ export function parseDescribeContent(content: string): DescribeContent {
     ? root.whatChanged
         .filter((item): item is string => typeof item === "string" && item.trim() !== "")
         .slice(0, MAX_BULLETS)
-        .map((item) => clip(item.trim(), MAX_BULLET))
+        .map((item) => clip(neutraliseMentions(item.trim()), MAX_BULLET))
     : [];
 
   if (whatChanged.length === 0) {
@@ -199,7 +197,7 @@ function fallbackDiagram(files: readonly DiffFile[]): string {
 function textField(record: Record<string, unknown>, key: string, max: number): string | undefined {
   const value = record[key];
   if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
+  const trimmed = neutraliseMentions(value.trim());
   return trimmed === "" ? undefined : clip(trimmed, max);
 }
 

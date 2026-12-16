@@ -1,4 +1,5 @@
 import { brandLine, errorMarker } from "./markers.ts";
+import { neutraliseMentions } from "./mentions.ts";
 import { shortSha } from "./text.ts";
 
 /**
@@ -6,13 +7,15 @@ import { shortSha } from "./text.ts";
  * review, so each of these says plainly what did not happen.
  */
 export function renderFailureComment(input: { headSha: string; message: string }): string {
+  // Idempotent: classifyFailure neutralises for check summaries, while direct
+  // callers of this serialiser may still pass raw model text.
   return [
     errorMarker(input.headSha),
     brandLine(),
     "",
     "## shadow could not review this PR",
     "",
-    `> ${input.message}`,
+    `> ${neutraliseMentions(input.message)}`,
     "",
     "Nothing was checked. Fix the failure and push again, or reply `@shadow review`.",
   ].join("\n");

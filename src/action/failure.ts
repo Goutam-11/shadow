@@ -1,12 +1,15 @@
 import { GitError } from "../git.ts";
 import { GitHubError, type GitHubClient, type IssueComment, type Logger } from "../github.ts";
 import { ModelError } from "../model.ts";
+import { DescribeOutputError } from "../describe.ts";
 import {
   ERROR_MARKER_PREFIX,
+  neutraliseMentions,
   renderFailureComment,
   renderPartialFailureComment,
   renderResolvedFailureComment,
 } from "../report.ts";
+import { ModelOutputError } from "../review.ts";
 import { messageOf, truncate } from "./helpers.ts";
 import { parseErrorMarker } from "./markers.ts";
 
@@ -21,11 +24,24 @@ export class ActionError extends Error {
 }
 
 export function classifyFailure(error: unknown): { stage: "github" | "model" | "tools"; message: string } {
-  if (error instanceof ModelError) return { stage: "model", message: error.message };
-  if (error instanceof GitHubError) return { stage: "github", message: error.message };
-  if (error instanceof ActionError) return { stage: error.stage, message: error.message };
-  if (error instanceof GitError) return { stage: "github", message: error.message };
-  return { stage: "github", message: messageOf(error) };
+  // Messages are neutralised here as well as in the failure serialiser because
+  // the action's check summary renders failure.message directly.
+  if (error instanceof ModelError) {
+    return { stage: "model", message: neutraliseMentions(error.message) };
+  }
+  if (error instanceof ModelOutputError || error instanceof DescribeOutputError) {
+    return { stage: "model", message: neutraliseMentions(error.message) };
+  }
+  if (error instanceof GitHubError) {
+    return { stage: "github", message: neutraliseMentions(error.message) };
+  }
+  if (error instanceof ActionError) {
+    return { stage: error.stage, message: neutraliseMentions(error.message) };
+  }
+  if (error instanceof GitError) {
+    return { stage: "github", message: neutraliseMentions(error.message) };
+  }
+  return { stage: "github", message: neutraliseMentions(messageOf(error)) };
 }
 
 export interface FailureInput {

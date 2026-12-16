@@ -1,9 +1,11 @@
 import { assessmentLines, severityHeading } from "./text.ts";
+import { neutraliseReportMentions } from "./mentions.ts";
 import type { ReportFormat, ReviewReport } from "./types.ts";
 
 /** Terminal/CLI markdown: unlike the walkthrough, findings are in the body. */
 export function serialiseReport(report: ReviewReport, format: ReportFormat): string {
-  return format === "json" ? JSON.stringify(report, null, 2) : toMarkdown(report);
+  const safe = neutraliseReportMentions(report);
+  return format === "json" ? JSON.stringify(safe, null, 2) : toMarkdown(safe);
 }
 
 function toMarkdown(report: ReviewReport): string {
