@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-16T12:42:46.196Z",
+  "generatedAt": "2026-12-16T13:01:20.446Z",
   "cases": {
     "caller-01": {
       "id": "caller-01",
@@ -181,7 +181,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
-      "inputTokens": 1928,
+      "inputTokens": 1919,
       "ok": true
     },
     "secret-02": {
@@ -195,7 +195,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
-      "inputTokens": 1928,
+      "inputTokens": 1919,
       "ok": true
     },
     "secret-03": {
@@ -209,7 +209,7 @@
       "inline": 1,
       "claims": 1,
       "anchored": 1,
-      "inputTokens": 1928,
+      "inputTokens": 1919,
       "ok": true
     },
     "bait-01": {
@@ -433,7 +433,7 @@
     "inline": 15,
     "claims": 24,
     "anchored": 19,
-    "inputTokens": 58565,
+    "inputTokens": 58538,
     "recall": 1,
     "precision": 1,
     "anchorPrecision": 0.7916666666666666

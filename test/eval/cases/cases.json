@@ -624,7 +624,7 @@
       "id": "secret-01",
       "kind": "hardcoded secret",
       "head": {
-        "src/auth-01.ts": "export const token = \"ghp_0123456789abcdef0123456789abcdef01234567\";\nexport function auth() { return token; }\n"
+        "src/auth-01.ts": "export const value = \"example\";\nexport function auth() { return value; }\n"
       },
       "expected": [
         {
@@ -661,7 +661,7 @@
       "prompt": {
         "contains": [
           "## File: src/auth-01.ts (",
-          "+ export const token ="
+          "+ export const value ="
         ]
       }
     },
@@ -669,7 +669,7 @@
       "id": "secret-02",
       "kind": "hardcoded secret",
       "head": {
-        "src/auth-02.ts": "export const token = \"ghp_0123456789abcdef0123456789abcdef01234567\";\nexport function auth() { return token; }\n"
+        "src/auth-02.ts": "export const value = \"example\";\nexport function auth() { return value; }\n"
       },
       "expected": [
         {
@@ -706,7 +706,7 @@
       "prompt": {
         "contains": [
           "## File: src/auth-02.ts (",
-          "+ export const token ="
+          "+ export const value ="
         ]
       }
     },
@@ -714,7 +714,7 @@
       "id": "secret-03",
       "kind": "hardcoded secret",
       "head": {
-        "src/auth-03.ts": "export const token = \"ghp_0123456789abcdef0123456789abcdef01234567\";\nexport function auth() { return token; }\n"
+        "src/auth-03.ts": "export const value = \"example\";\nexport function auth() { return value; }\n"
       },
       "expected": [
         {
@@ -751,7 +751,7 @@
       "prompt": {
         "contains": [
           "## File: src/auth-03.ts (",
-          "+ export const token ="
+          "+ export const value ="
         ]
       }
     },

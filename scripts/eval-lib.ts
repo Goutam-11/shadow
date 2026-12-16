@@ -339,14 +339,14 @@ function recordedAnswerProse(response: unknown): string[] {
   return prose;
 }
 
-function assertPrompts(input: {
+export function assertPrompts(input: {
   testCase: EvalCase;
   requests: readonly ModelRequest[];
   expectedRequests: number | undefined;
   promptFiles: readonly string[];
-  config: ShadowConfig;
+  context: ContextSetting;
 }): void {
-  const { testCase, requests, config } = input;
+  const { testCase, requests } = input;
   const caseId = testCase.id;
   if (input.expectedRequests !== undefined) {
     if (requests.length !== input.expectedRequests) {
@@ -385,7 +385,7 @@ function assertPrompts(input: {
   );
   assertExcludes(caseId, "user prompt", main.user, recordedAnswerProse(testCase.response));
 
-  if (config.review.context === "auto") {
+  if (input.context === "auto") {
     assertIncludes(caseId, "context block", main.user, prompt.contextContains ?? []);
   } else {
     assertExcludes(caseId, "context block", main.user, ["<repo_context>"]);
@@ -569,7 +569,7 @@ async function runCase(
       requests: captured.requests,
       expectedRequests,
       promptFiles: diff.files.map((file) => file.path),
-      config,
+      context: config.review.context,
     });
 
     const inputTokens =
