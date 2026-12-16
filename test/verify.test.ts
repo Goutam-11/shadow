@@ -529,7 +529,7 @@ describe("verifier request", () => {
     expect(blockStart).toBeGreaterThanOrEqual(0);
     expect(blockEnd).toBeGreaterThan(blockStart);
     expect(blockEnd + "</repo_context>".length - blockStart).toBeLessThanOrEqual(
-      MAX_VERIFY_CONTEXT_CHARS + 80,
+      MAX_VERIFY_CONTEXT_CHARS,
     );
     expect(prompt).toContain("src/receipt.ts");
     expect(prompt).toContain("const dollars = total(items);");
@@ -560,6 +560,14 @@ describe("verifier request", () => {
         end: 120,
         content,
       },
+      {
+        path: "src/after.ts",
+        reason: "test",
+        detail: "test for src/pricing.ts",
+        start: 1,
+        end: 1,
+        content: "const after = 1;",
+      },
     ]);
     const fake = clientReturning(
       response(
@@ -582,8 +590,9 @@ describe("verifier request", () => {
     expect(prompt).toContain("## File: src/huge-context.ts:1-120 (calls total from src/pricing.ts)");
     expect(prompt).toContain("const support = total(items);");
     expect(prompt).toContain("[excerpt truncated to fit the verifier context bound]");
+    expect(prompt).toContain("## File: src/after.ts:1-1 (test for src/pricing.ts)");
     const blockStart = prompt.indexOf("<repo_context>");
     const blockEnd = prompt.indexOf("</repo_context>") + "</repo_context>".length;
-    expect(blockEnd - blockStart).toBeLessThanOrEqual(MAX_VERIFY_CONTEXT_CHARS + 120);
+    expect(blockEnd - blockStart).toBeLessThanOrEqual(MAX_VERIFY_CONTEXT_CHARS);
   });
 });

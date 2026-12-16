@@ -897,24 +897,47 @@ function renderVerifyRepoContext(
     ...context.excerpts.filter((excerpt) => !relevantSet.has(excerpt)),
   ];
 
+  const baseLength =
+    "<repo_context>\n".length +
+    REPO_CONTEXT_INTRO.length +
+    "\n\n".length +
+    "\n</repo_context>".length;
+  // Leave room for the optional in-block omission count note.
+  const budget = MAX_VERIFY_CONTEXT_CHARS - baseLength - 120;
   const blocks: string[] = [];
-  let used = "<repo_context>".length + REPO_CONTEXT_INTRO.length + 180;
+  let used = 0;
   let omitted = 0;
-  for (const excerpt of ordered) {
+  for (let index = 0; index < ordered.length; index += 1) {
+    const excerpt = ordered[index];
+    if (excerpt === undefined) continue;
     const block = renderContextExcerpt(excerpt);
-    const remaining = MAX_VERIFY_CONTEXT_CHARS - used - 2;
+    const separator = blocks.length > 0 ? 2 : 0;
+    const remaining = budget - used - separator;
     if (block.length > remaining) {
-      const truncated = truncateContextBlock(block, remaining);
+      // Truncate a relevant excerpt (or the first one when nothing is shown
+      // yet); drop an oversized non-relevant excerpt instead of filling the
+      // budget with unrelated code.
+      if (blocks.length > 0 && !relevantSet.has(excerpt)) {
+        omitted += 1;
+        continue;
+      }
+      // If more excerpts follow, keep some of the remaining budget for them
+      // instead of letting one oversized excerpt consume all of it.
+      const hasLater = index < ordered.length - 1;
+      const truncBudget = hasLater
+        ? Math.max(Math.min(remaining, 200), Math.floor(remaining * 0.75))
+        : remaining;
+      const truncated = truncateContextBlock(block, truncBudget);
       if (truncated !== undefined) {
         blocks.push(truncated);
-        used += truncated.length + 2;
+        used += separator + truncated.length;
         continue;
       }
       omitted += 1;
       continue;
     }
     blocks.push(block);
-    used += block.length + 2;
+    used += separator + block.length;
   }
   if (blocks.length === 0) return "";
   if (omitted > 0) {
