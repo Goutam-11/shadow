@@ -1,4 +1,5 @@
 import { brandLine, errorMarker } from "./markers.ts";
+import { neutraliseMentions } from "./mentions.ts";
 import { shortSha } from "./text.ts";
 
 /**
@@ -12,7 +13,7 @@ export function renderFailureComment(input: { headSha: string; message: string }
     "",
     "## shadow could not review this PR",
     "",
-    `> ${input.message}`,
+    `> ${neutraliseMentions(input.message)}`,
     "",
     "Nothing was checked. Fix the failure and push again, or reply `@shadow review`.",
   ].join("\n");

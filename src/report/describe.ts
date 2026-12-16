@@ -1,4 +1,5 @@
 import { DESCRIBE_MARKER } from "./markers.ts";
+import { neutraliseMentions } from "./mentions.ts";
 import type { ReviewReport } from "./types.ts";
 
 export interface DescribeContent {
@@ -25,15 +26,18 @@ export interface DescribeOutput {
  * the table is emitted empty so the author fills it with real commands.
  */
 export function renderDescribeBody(content: DescribeContent): string {
+  const why = neutraliseMentions(content.why.trim());
+  const risk = neutraliseMentions(content.risk.trim());
+  const rollback = neutraliseMentions(content.rollback.trim());
   const changed =
     content.whatChanged.length === 0
       ? ["- _none_"]
-      : content.whatChanged.map((item) => `- ${item}`);
+      : content.whatChanged.map((item) => `- ${neutraliseMentions(item)}`);
   return [
     DESCRIBE_MARKER,
     "# Why",
     "",
-    content.why.trim(),
+    why,
     "",
     "# What changed",
     "",
@@ -53,8 +57,8 @@ export function renderDescribeBody(content: DescribeContent): string {
     "",
     "# Risk and rollback",
     "",
-    `**Risk.** ${content.risk.trim()}`,
+    `**Risk.** ${risk}`,
     "",
-    `**Rollback.** ${content.rollback.trim()}`,
+    `**Rollback.** ${rollback}`,
   ].join("\n");
 }

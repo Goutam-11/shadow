@@ -780,6 +780,44 @@ describe("phase 3 — check runs and failure comments (issue #6)", () => {
     expect(fake.checkRuns[0]?.conclusion).toBe("success");
   });
 
+  test("a malformed model response is reported as stage model in the comment and check", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+    const malformed = JSON.parse(JSON.stringify(recorded)) as {
+      choices: Array<{ message: { content: string } }>;
+    };
+    const first = malformed.choices[0];
+    if (first !== undefined) {
+      first.message.content = JSON.stringify({
+        summary: { oneLine: "Malformed output." },
+        walkthrough: {},
+        findings: "not-an-array",
+      });
+    }
+
+    const failed = await runFixture({
+      repo,
+      pr,
+      fake,
+      model: recordedClient(malformed),
+    });
+
+    expect(failed.code).toBe(1);
+    const failure = fake.issueComments.find((comment) =>
+      comment.body.startsWith("<!-- shadow:error v1 sha="),
+    );
+    expect(failure?.body).toContain(
+      "model: model output findings must be an array",
+    );
+    const summaries = fake.checkRunUpdates
+      .map((update) => update.input.output?.summary ?? "")
+      .join("\n");
+    expect(summaries).toContain("model: model output findings must be an array");
+    expect(fake.checkRuns[0]?.conclusion).toBe("failure");
+  });
+
   test("a partial inline failure stays visible after the review", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);

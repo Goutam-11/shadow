@@ -64,6 +64,8 @@ describe("model output validation", () => {
     expect(parsed.findings[0]?.id).toMatch(/^[0-9a-f]{8}$/);
     expect(parsed.findings[0]?.suggestion?.replacement).toBe("write();\nread();");
     expect(parsed.walkthrough.diagram).toContain("flowchart");
+    // walkthrough.risks is pipeline-owned; model-supplied risks are ignored.
+    expect(parsed.walkthrough.risks).toEqual([]);
   });
 
   test("accepts a bounded assessment and drops non-strings", () => {

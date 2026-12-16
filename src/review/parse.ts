@@ -2,6 +2,7 @@ import type { ShadowConfig } from "../config.ts";
 import type { DiffFile } from "../git.ts";
 import {
   findingId,
+  neutraliseMentions,
   type Category,
   type Confidence,
   type Finding,
@@ -36,13 +37,12 @@ export function parseModelReview(
   const walkthrough = isRecord(root.walkthrough) ? root.walkthrough : {};
   const walkthroughFiles = parseWalkthroughFiles(walkthrough.files, files);
   const diagram = typeof walkthrough.diagram === "string" ? sanitiseDiagram(walkthrough.diagram) : undefined;
-  const risks = Array.isArray(walkthrough.risks)
-    ? walkthrough.risks.filter((risk): risk is string => typeof risk === "string")
-    : [];
+  // walkthrough.risks is pipeline-owned (tool notes and warnings). Model text
+  // is never accepted into the Checks section, even if the model emits risks.
   const assessment = Array.isArray(walkthrough.assessment)
     ? walkthrough.assessment
         .filter((note): note is string => typeof note === "string")
-        .map((note) => truncate(note.trim(), 400))
+        .map((note) => truncate(neutraliseMentions(note.trim()), 400))
         .filter((note) => note !== "")
         .slice(0, 8)
     : [];
@@ -72,11 +72,11 @@ export function parseModelReview(
   }
 
   return {
-    oneLine: truncate(summary.oneLine.trim(), 120),
+    oneLine: truncate(neutraliseMentions(summary.oneLine.trim()), 120),
     walkthrough: {
       files: walkthroughFiles,
       diagram: diagram ?? "",
-      risks,
+      risks: [],
       assessment,
     },
     findings,
@@ -103,7 +103,7 @@ function parseFinding(
   const file = byPath.get(raw.path);
   if (file === undefined || !insideRanges(file, raw.line)) return undefined;
 
-  const title = cleanTitle(raw.title);
+  const title = cleanTitle(neutraliseMentions(raw.title));
   if (title === "") return undefined;
 
   const startLine =
@@ -117,9 +117,9 @@ function parseFinding(
 
   const parsedSuggestion = parseSuggestion(raw.suggestion, file);
   const evidence = typeof raw.evidence === "string" && raw.evidence.trim() !== ""
-    ? raw.evidence.trim()
+    ? neutraliseMentions(raw.evidence.trim())
     : "model";
-  const body = raw.body.trim() === "" ? title : raw.body;
+  const body = raw.body.trim() === "" ? title : neutraliseMentions(raw.body);
 
   return {
     finding: {
@@ -252,7 +252,11 @@ function parseWalkthroughFiles(
     if (typeof entry.purpose !== "string") continue;
     if (entry.risk !== "low" && entry.risk !== "medium" && entry.risk !== "high") continue;
     seen.add(entry.path);
-    parsed.push({ path: entry.path, purpose: truncate(entry.purpose, 120), risk: entry.risk });
+    parsed.push({
+      path: entry.path,
+      purpose: truncate(neutraliseMentions(entry.purpose), 120),
+      risk: entry.risk,
+    });
   }
   return parsed;
 }

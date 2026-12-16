@@ -155,6 +155,36 @@ describe("describe — F5", () => {
     ).toThrow(DescribeOutputError);
   });
 
+  test("a malformed describe response reports stage model", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const fake = new FakeGitHub({
+      pr: prFor(repo, "<!-- shadow:describe -->\n# Why\n\nold"),
+      files: [{ path: "src/install.ts", status: "modified" }],
+    });
+
+    const result = await runAction({
+      cwd: repo.root,
+      eventName: "issue_comment",
+      payload: commentPayload("@shadow describe"),
+      config: configWithToolsOff(repo.root),
+      client: fake,
+      modelClient: {
+        complete: async () => ({
+          content: "[]",
+          usage: { inputTokens: 1, outputTokens: 1 },
+          model: "deepseek-v4.1-flash",
+          attempts: 1,
+        }),
+      },
+      log: () => {},
+    });
+
+    expect(result.code).toBe(1);
+    expect(fake.pullRequestBodyUpdates).toBe(0);
+    expect(fake.issueComments[0]?.body).toContain("model: describe output must be a JSON object");
+  });
+
   test("the CLI can print the body as JSON", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);

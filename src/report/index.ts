@@ -62,3 +62,8 @@ export {
 export { renderDescribeBody } from "./describe.ts";
 export type { DescribeContent, DescribeOutput } from "./describe.ts";
 export { serialiseReport } from "./markdown.ts";
+export {
+  neutraliseFindingMentions,
+  neutraliseMentions,
+  neutraliseReportMentions,
+} from "./mentions.ts";
