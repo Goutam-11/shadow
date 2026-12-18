@@ -104,6 +104,14 @@ const BACKSTOP_PATTERNS: readonly { name: string; pattern: RegExp }[] = [
 
 const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
+const PRIVATE_KEY_BODY = /^[A-Za-z0-9+/=]{16,}$/;
+const PRIVATE_KEY_HEADER = /^[A-Za-z][A-Za-z0-9-]*:\s.*$/;
+
+/** A PEM body/base64/header line; used only to bound an unterminated block. */
+function isPrivateKeyBodyLine(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed === "" || PRIVATE_KEY_BODY.test(trimmed) || PRIVATE_KEY_HEADER.test(trimmed);
+}
 
 /**
  * Removed lines are historical: gitleaks scans the working tree, so a secret
@@ -161,29 +169,11 @@ function redactContentWithMappings(
   let missedFindings = 0;
   for (const [lineNumber, labels] of mappedLines) {
     if (lineNumber > lines.length) {
-      // A line past the content has no anchor to trust. Let the pattern
-      // backstop match the content (it will use the pattern label and count)
-      // when possible; otherwise fall back to any generic credential shape,
-      // and record a count-only miss when even that finds nothing.
-      const hasPatternMatch = lines.some(
-        (line) =>
-          PRIVATE_KEY_BEGIN.test(line) ||
-          patternNameForLine(line) !== undefined,
-      );
-      if (hasPatternMatch) continue;
-      const matches: number[] = [];
-      lines.forEach((line, index) => {
-        if (containsSecretText(line)) matches.push(index + 1);
-      });
-      if (matches.length === 0) {
-        missedFindings += 1;
-        continue;
-      }
-      for (const matchedLine of matches) {
-        const existing = byLine.get(matchedLine) ?? new Set<string>();
-        for (const label of labels) existing.add(label);
-        byLine.set(matchedLine, existing);
-      }
+      // A line past the content has no anchor to trust; never guess a target
+      // and label an unrelated line. The pattern backstop still scans the
+      // content independently; the unmapped gitleaks finding is a count-only
+      // miss for the walkthrough note.
+      missedFindings += 1;
       continue;
     }
     const existing = byLine.get(lineNumber) ?? new Set<string>();
@@ -197,13 +187,24 @@ function redactContentWithMappings(
     const original = lines[index] ?? "";
     let patternName: string | undefined;
     if (inPrivateKey) {
-      patternName = "private-key";
-      if (PRIVATE_KEY_END.test(original)) inPrivateKey = false;
-    } else if (PRIVATE_KEY_BEGIN.test(original)) {
-      patternName = "private-key";
-      if (!PRIVATE_KEY_END.test(original)) inPrivateKey = true;
-    } else {
-      patternName = patternNameForLine(original);
+      if (PRIVATE_KEY_END.test(original)) {
+        patternName = "private-key";
+        inPrivateKey = false;
+      } else if (isPrivateKeyBodyLine(original)) {
+        patternName = "private-key";
+      } else {
+        // Unterminated or malformed block: stop at the first non-PEM line
+        // instead of redacting unrelated code after it.
+        inPrivateKey = false;
+      }
+    }
+    if (patternName === undefined) {
+      if (PRIVATE_KEY_BEGIN.test(original)) {
+        patternName = "private-key";
+        if (!PRIVATE_KEY_END.test(original)) inPrivateKey = true;
+      } else {
+        patternName = patternNameForLine(original);
+      }
     }
 
     const mapped = byLine.get(index + 1);
@@ -270,13 +271,22 @@ export function redactSecretLinesWithReport(
       removedLines = removedLines.map((entry) => {
         let secret = false;
         if (inRemovedPrivateKey) {
-          secret = true;
-          if (PRIVATE_KEY_END.test(entry.text)) inRemovedPrivateKey = false;
-        } else if (PRIVATE_KEY_BEGIN.test(entry.text)) {
-          secret = true;
-          if (!PRIVATE_KEY_END.test(entry.text)) inRemovedPrivateKey = true;
-        } else {
-          secret = containsSecretText(entry.text);
+          if (PRIVATE_KEY_END.test(entry.text)) {
+            secret = true;
+            inRemovedPrivateKey = false;
+          } else if (isPrivateKeyBodyLine(entry.text)) {
+            secret = true;
+          } else {
+            inRemovedPrivateKey = false;
+          }
+        }
+        if (!secret) {
+          if (PRIVATE_KEY_BEGIN.test(entry.text)) {
+            secret = true;
+            if (!PRIVATE_KEY_END.test(entry.text)) inRemovedPrivateKey = true;
+          } else {
+            secret = containsSecretText(entry.text);
+          }
         }
         if (!secret) return entry;
         const indent = /^[ \t]*/.exec(entry.text)?.[0] ?? "";
