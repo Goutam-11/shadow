@@ -234,7 +234,8 @@ describe("real tool CLIs", () => {
   gitleaksTest("gitleaks leaks become blocker findings", () => {
     if (gitleaks === undefined) return;
     const root = scratch();
-    const source = "github_token = ghp_123456789012345678901234567890123456\n";
+    // Built at runtime so no literal token-shaped value exists in the repo.
+    const source = `github_token = ${["ghp", "123456789012345678901234567890123456"].join("_")}\n`;
     write(root, "config.ts", source);
 
     const result = runTools({

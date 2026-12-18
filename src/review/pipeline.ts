@@ -8,7 +8,8 @@ import {
 import {
   SYSTEM_PROMPT,
   buildUserPromptPack,
-  redactSecretLines,
+  redactRepoContextSecrets,
+  redactSecretLinesWithReport,
   type PromptPack,
 } from "../prompt.ts";
 import { serialiseReport, sortFindings, type Finding, type VerificationSummary } from "../report.ts";
@@ -41,6 +42,28 @@ import type {
 
 /** The model may report more than the inline noise cap; the rest go in the walkthrough. */
 const MODEL_FINDING_CAP = 20;
+
+/**
+ * Count-only walkthrough notes for the pattern redaction backstop. Never
+ * include a matched value: only how many lines were redacted and how many
+ * out-of-range gitleaks findings could not be mapped to content.
+ */
+function redactionRiskNotes(backstopLines: number, missedFindings: number): string[] {
+  const notes: string[] = [];
+  if (backstopLines > 0) {
+    notes.push(
+      `secret redaction backstop: ${backstopLines} line${backstopLines === 1 ? "" : "s"} ` +
+        "redacted by deterministic pattern matching (count only; values are never logged)",
+    );
+  }
+  if (missedFindings > 0) {
+    notes.push(
+      `secret redaction: ${missedFindings} gitleaks finding${missedFindings === 1 ? "" : "s"} ` +
+        "target line(s) out of range and could not be content-matched",
+    );
+  }
+  return notes;
+}
 
 /**
  * Tools that actually ran, for the check gate. Test execution is evidence, not
@@ -230,10 +253,12 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     ...(options.suppress === undefined ? {} : { suppress: options.suppress }),
   });
 
-  // Redact gitleaks-matched lines before anything consumes the diff text.
-  // Use the raw findings so suppressing a finding (`--suppress`, rules off)
-  // cannot re-expose the secret value; the findings themselves stay intact.
-  diff.files = redactSecretLines(diff.files, tools.rawFindings);
+  // Redact gitleaks-matched lines and the deterministic pattern backstop
+  // before anything consumes the diff text. Use the raw findings so suppressing
+  // a finding (`--suppress`, rules off) cannot re-expose the secret value; the
+  // findings themselves stay intact.
+  const redaction = redactSecretLinesWithReport(diff.files, tools.rawFindings);
+  diff.files = redaction.files;
 
   const suppressed = new Set(options.suppress ?? []);
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);
@@ -268,6 +293,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
         ...policyRisks,
         ...pathInstructionRisks,
         ...tools.notes,
+        ...redactionRiskNotes(redaction.backstopLines, redaction.missedFindings),
         ...carriedRiskNotes(carried),
       ],
       testsRan,
@@ -295,10 +321,16 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
 
   // Repo context is built after the tools and before the prompt (P1). Off by
   // default: it is opt-in until the eval shows a gain (issue #21).
-  const context =
+  let context =
     options.config.review.context === "auto"
       ? buildContext({ cwd: options.cwd, files: diff.files, config: options.config })
       : undefined;
+  let contextBackstopLines = 0;
+  if (context !== undefined) {
+    const redactedContext = redactRepoContextSecrets(context);
+    context = redactedContext.context;
+    contextBackstopLines = redactedContext.backstopLines;
+  }
   const contextStats =
     context === undefined
       ? undefined
@@ -392,6 +424,10 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     ...promptRisks,
     ...parsed.walkthrough.risks,
     ...tools.notes,
+    ...redactionRiskNotes(
+      redaction.backstopLines + contextBackstopLines,
+      redaction.missedFindings,
+    ),
   ];
   if (verification !== undefined) {
     risks.push(
