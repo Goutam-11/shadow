@@ -109,12 +109,13 @@ const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
 // Strict enough to avoid swallowing ordinary code after a malformed marker:
 // standard base64 body lines or the two common PEM headers (blank lines are
 // allowed because real PEM encoders sometimes wrap with them).
-const PRIVATE_KEY_BODY = /^[A-Za-z0-9+/]{32,}={0,2}$/;
+const PRIVATE_KEY_BODY = /^[A-Za-z0-9+/]{16,}={0,2}$/;
 const PRIVATE_KEY_HEADER = /^(?:Proc-Type|DEK-Info):\s*.+$/;
 
 function isPrivateKeyBodyLine(line: string): boolean {
   const trimmed = line.trim();
-  return trimmed === "" || PRIVATE_KEY_BODY.test(trimmed) || PRIVATE_KEY_HEADER.test(trimmed);
+  if (trimmed === "" || PRIVATE_KEY_HEADER.test(trimmed)) return true;
+  return PRIVATE_KEY_BODY.test(trimmed) && trimmed.length % 4 === 0;
 }
 
 /**
