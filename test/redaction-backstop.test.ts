@@ -194,18 +194,18 @@ describe("secret redaction pattern backstop — issue #57", () => {
     expect(result.files[0]?.ranges).toEqual(file.ranges);
   });
 
-  test("an unterminated PEM block stops at non-body content instead of redacting the rest", () => {
+  test("an unterminated PEM block redacts only BEGIN, not unrelated later content", () => {
     const begin = ["-----BEGIN", "RSA", "PRIVATE", "KEY-----"].join(" ");
     const body = "A".repeat(48);
     const content = `${begin}\n${body}\nconst after = 2;\n`;
     const file = diffFile(content, [{ start: 1, end: 3 }]);
     const result = redactSecretLinesWithReport([file], []);
 
-    expect(result.backstopLines).toBe(2);
+    expect(result.backstopLines).toBe(1);
     expect(result.files[0]?.content).toBe(
       [
         "[REDACTED:pattern/private-key]",
-        "[REDACTED:pattern/private-key]",
+        body,
         "const after = 2;",
         "",
       ].join("\n"),
@@ -224,7 +224,7 @@ describe("secret redaction pattern backstop — issue #57", () => {
     const removed = redactSecretLines([deleted], []);
     expect(removed[0]?.removedLines).toEqual([
       { line: 1, text: "[REDACTED:removed-secret]" },
-      { line: 2, text: "[REDACTED:removed-secret]" },
+      { line: 2, text: body },
       { line: 3, text: "const after = 2;" },
     ]);
   });

@@ -91,8 +91,9 @@ function renderToolFindings(
  *
  * The backstop is line-oriented. A credential split across source lines (for
  * example `"ghp_" + "<rest>"` or two adjacent string pieces) is intentionally
- * not joined or guessed; the PEM private-key block is the one multiline shape
- * tracked here. See test/redaction-backstop.test.ts.
+ * not joined or guessed. A closed PEM private-key block is the one multiline
+ * shape tracked; an unmatched BEGIN is redacted without guessing at its body.
+ * See test/redaction-backstop.test.ts.
  */
 const BACKSTOP_PATTERNS: readonly { name: string; pattern: RegExp }[] = [
   { name: "github-token", pattern: /\bgh[pousr]_[A-Za-z0-9]{10,}\b/ },
@@ -104,14 +105,6 @@ const BACKSTOP_PATTERNS: readonly { name: string; pattern: RegExp }[] = [
 
 const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
-const PRIVATE_KEY_BODY = /^[A-Za-z0-9+/=]{16,}$/;
-const PRIVATE_KEY_HEADER = /^[A-Za-z][A-Za-z0-9-]*:\s.*$/;
-
-/** A PEM body/base64/header line; used only to bound an unterminated block. */
-function isPrivateKeyBodyLine(line: string): boolean {
-  const trimmed = line.trim();
-  return trimmed === "" || PRIVATE_KEY_BODY.test(trimmed) || PRIVATE_KEY_HEADER.test(trimmed);
-}
 
 /**
  * Removed lines are historical: gitleaks scans the working tree, so a secret
@@ -181,31 +174,30 @@ function redactContentWithMappings(
     byLine.set(lineNumber, existing);
   }
 
+  // Closed PEM blocks only: redact BEGIN..END inclusively. An unmatched BEGIN
+  // is redacted as a single line so a malformed marker cannot hide code after
+  // it; this also keeps the scan deterministic without a state machine.
+  const privateKeyLines = new Set<number>();
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (!PRIVATE_KEY_BEGIN.test(line)) continue;
+    privateKeyLines.add(index);
+    if (PRIVATE_KEY_END.test(line)) continue;
+    let end = index + 1;
+    while (end < lines.length && !PRIVATE_KEY_END.test(lines[end] ?? "")) end += 1;
+    if (end >= lines.length) continue;
+    for (let blockLine = index + 1; blockLine <= end; blockLine += 1) {
+      privateKeyLines.add(blockLine);
+    }
+    index = end;
+  }
+
   let backstopLines = 0;
-  let inPrivateKey = false;
   for (let index = 0; index < lines.length; index += 1) {
     const original = lines[index] ?? "";
-    let patternName: string | undefined;
-    if (inPrivateKey) {
-      if (PRIVATE_KEY_END.test(original)) {
-        patternName = "private-key";
-        inPrivateKey = false;
-      } else if (isPrivateKeyBodyLine(original)) {
-        patternName = "private-key";
-      } else {
-        // Unterminated or malformed block: stop at the first non-PEM line
-        // instead of redacting unrelated code after it.
-        inPrivateKey = false;
-      }
-    }
-    if (patternName === undefined) {
-      if (PRIVATE_KEY_BEGIN.test(original)) {
-        patternName = "private-key";
-        if (!PRIVATE_KEY_END.test(original)) inPrivateKey = true;
-      } else {
-        patternName = patternNameForLine(original);
-      }
-    }
+    const patternName = privateKeyLines.has(index)
+      ? "private-key"
+      : patternNameForLine(original);
 
     const mapped = byLine.get(index + 1);
     if (mapped !== undefined) {
@@ -267,27 +259,28 @@ export function redactSecretLinesWithReport(
     let removedLines = file.removedLines;
     let removedChanged = false;
     if (removedLines !== undefined) {
-      let inRemovedPrivateKey = false;
-      removedLines = removedLines.map((entry) => {
-        let secret = false;
-        if (inRemovedPrivateKey) {
-          if (PRIVATE_KEY_END.test(entry.text)) {
-            secret = true;
-            inRemovedPrivateKey = false;
-          } else if (isPrivateKeyBodyLine(entry.text)) {
-            secret = true;
-          } else {
-            inRemovedPrivateKey = false;
-          }
+      const removedPrivateKeyLines = new Set<number>();
+      for (let index = 0; index < removedLines.length; index += 1) {
+        const entry = removedLines[index];
+        if (entry === undefined || !PRIVATE_KEY_BEGIN.test(entry.text)) continue;
+        removedPrivateKeyLines.add(index);
+        if (PRIVATE_KEY_END.test(entry.text)) continue;
+        let end = index + 1;
+        while (
+          end < removedLines.length &&
+          !PRIVATE_KEY_END.test(removedLines[end]?.text ?? "")
+        ) {
+          end += 1;
         }
-        if (!secret) {
-          if (PRIVATE_KEY_BEGIN.test(entry.text)) {
-            secret = true;
-            if (!PRIVATE_KEY_END.test(entry.text)) inRemovedPrivateKey = true;
-          } else {
-            secret = containsSecretText(entry.text);
-          }
+        if (end >= removedLines.length) continue;
+        for (let blockLine = index + 1; blockLine <= end; blockLine += 1) {
+          removedPrivateKeyLines.add(blockLine);
         }
+        index = end;
+      }
+      removedLines = removedLines.map((entry, index) => {
+        const secret =
+          removedPrivateKeyLines.has(index) || containsSecretText(entry.text);
         if (!secret) return entry;
         const indent = /^[ \t]*/.exec(entry.text)?.[0] ?? "";
         removedChanged = true;
