@@ -1,0 +1,15 @@
+# shadow review configuration — every key is optional.
+# Full reference: https://github.com/Goutam-11/shadow/blob/main/docs/.review.example.yml
+version: 1
+model: deepseek-v4.1-flash
+review:
+  skipDrafts: true
+  allowEnv: false
+  context: off
+  verify: off
+tools:
+  tests: off
+budget:
+  maxRequestsPerHour: 40
+  maxInlineComments: 5
+feedback: []

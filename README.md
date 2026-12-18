@@ -18,16 +18,30 @@ Deterministic linters (eslint/biome, tsc, ruff, mypy, semgrep, gitleaks) and an 
 
 ## Use in another repo
 
-The GitHub surface is a reusable workflow; nothing is installed. Add
-`.github/workflows/shadow.yml` to the target repo:
+The GitHub surface is a reusable workflow; nothing else needs to be installed
+in the target repo. The CLI can generate both setup files:
+
+```bash
+shadow init
+gh secret set OPENCODE_API_KEY --repo <owner>/<repo>
+```
+
+`shadow init` writes a minimal `.review.yml` and
+`.github/workflows/shadow.yml` from checked-in templates, refuses to overwrite
+without `--force`, and prints the remaining commands (the model key, optional
+App secrets and `gh label create shadow:skip`). It supports `--dry-run`,
+`--config-only` and `--workflow-only`, and never calls GitHub. The generated
+workflow is:
 
 ```yaml
 name: shadow
+
 on:
   pull_request:
     types: [opened, synchronize, reopened]
   issue_comment:
     types: [created]
+
 jobs:
   shadow:
     permissions:
@@ -44,7 +58,14 @@ and set `OPENCODE_API_KEY` in that repo. The `permissions` block must sit on the
 calling job: GitHub passes the caller's token permissions to the called workflow
 as a ceiling. `@v1` is the moving major tag (`v1.0.1` today); pin a full tag or a
 SHA if you want an exact ref. Full steps, `.review.yml`, and troubleshooting:
-[`docs/SETUP.md`](docs/SETUP.md).
+[`docs/SETUP.md`](docs/SETUP.md); the complete config reference is
+[`docs/.review.example.yml`](docs/.review.example.yml).
+
+For the local CLI and agent skills, download `shadow-linux-x64` from
+[releases](https://github.com/Goutam-11/shadow/releases), put `shadow` on
+`PATH`, then run `shadow init` from the target repo. The skills invoke
+`shadow` from `PATH`; `shadow skills install` warns when it is missing. Release
+setup and checkout build instructions: [`docs/SETUP.md`](docs/SETUP.md).
 
 Model access is the [OpenCode Go](https://opencode.ai/docs/go/) API (`https://opencode.ai/inference/go`, bearer `OPENCODE_API_KEY`) — no second vendor key.
 

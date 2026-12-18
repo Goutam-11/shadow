@@ -1,0 +1,82 @@
+# shadow reference configuration — every key is optional.
+# Copy this file to .review.yml at your repository root and delete what you
+# do not need. `shadow init` writes a smaller starting config.
+version: 1
+model: deepseek-v4.1-flash
+
+review:
+  # Skip draft pull requests (default true).
+  skipDrafts: true
+
+  # Review tracked .env/.env.* files (default false). Leave false unless the
+  # repository intentionally reviews environment templates as code.
+  allowEnv: false
+
+  # Repository-wide instructions for the model. Per-glob instructions belong
+  # under review.paths below.
+  instructions: |
+    TypeScript on Bun. Prefer node: builtins and plain functions.
+    Never suggest a new runtime dependency without a stated reason.
+    docs/PLAN.md is the contract; do not propose changes that contradict it.
+
+  # Files and globs to leave out of the review.
+  ignore:
+    - "dist/**"
+    - "**/*.lock"
+
+  # Rules can be forced on or off by their stable rule id.
+  rules:
+    "ruff/F401": off
+    "gitleaks/generic-api-key": on
+
+  # Per-path instructions for files or globs under review.
+  paths:
+    "src/api/**":
+      instructions: |
+        Public API changes need a compatibility note.
+        Call out changes that break existing callers.
+    "**/*.test.ts":
+      instructions: |
+        Tests should assert outcomes; flag snapshots of implementation details.
+
+  # off: review only the changed hunks and their surrounding lines.
+  # auto: also attach bounded read-only repo context (imports, callers, tests).
+  context: off
+
+  # off: one model request per review.
+  # candidates: one extra refutation request for blocker/major candidates.
+  verify: off
+
+tools:
+  # auto: run when the target has the matching manifest/toolchain.
+  # on/off: always or never run.
+  eslint: auto
+  biome: auto
+  ruff: auto
+  mypy: auto
+  semgrep: on
+  gitleaks: on
+
+  # Test execution is opt-in and off by default.
+  tests: auto
+  # Override auto-detection (`bun test` / `pytest -q`).
+  testCommand: bun test
+  osv: auto
+
+budget:
+  # Intended hourly model-request allowance (the guard lands in phase 5).
+  maxRequestsPerHour: 40
+  # Inline comments are capped to blockers/majors with suggestions; the rest
+  # still appear in the walkthrough and check annotations. Repo values above
+  # 20 are clamped by the posting layer.
+  maxInlineComments: 5
+  # Token cap for the <repo_context> block when review.context is auto.
+  contextTokens: 15000
+
+# Explicit dismissals: suppress a known finding while the file at path is
+# unchanged since sha. Without sha the entry stays dismissed until removed.
+feedback:
+  - path: src/report/format.ts
+    rule: style/line-length
+    reason: "Formatting is delegated to Biome; do not raise it here."
+    sha: 9f2c1a4

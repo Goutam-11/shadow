@@ -9,6 +9,7 @@
 
 import { runConfig } from "./commands/config.ts";
 import { runDescribe } from "./commands/describe.ts";
+import { runInit } from "./commands/init.ts";
 import { runPr } from "./commands/pr.ts";
 import { runReview } from "./commands/review.ts";
 import { runSkills } from "./commands/skills.ts";
@@ -30,6 +31,7 @@ export async function run(argv: readonly string[], options: CliOptions = {}): Pr
   const rest = argv.slice(1);
 
   if (first === "config") return runConfig(rest, options);
+  if (first === "init") return runInit(rest, options);
   if (first === "review") return await runReview(rest, options);
   if (first === "describe") return await runDescribe(rest, options);
   if (first === "pr") return await runPr(rest, options);

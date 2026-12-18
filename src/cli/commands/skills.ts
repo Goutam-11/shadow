@@ -3,7 +3,7 @@
  * directory. The skill then runs the CLI and interprets its JSON.
  */
 
-import { installSkills } from "../../skills.ts";
+import { installSkills, shadowOnPath } from "../../skills.ts";
 import { parseSkillsArgs } from "../args.ts";
 import { SKILLS_HELP } from "../help.ts";
 import { hasHelp } from "../helpers.ts";
@@ -23,8 +23,15 @@ export function runSkills(args: readonly string[], options: CliOptions): CliResu
     cwd: options.cwd ?? process.cwd(),
     ...(options.home === undefined ? {} : { home: options.home }),
   });
+  const lines = installed.map((skill) => `installed ${skill.name} -> ${skill.path}`);
+  if (!shadowOnPath(options.pathEnv ?? process.env.PATH ?? "")) {
+    lines.push(
+      "warning: `shadow` is not on PATH; the installed skills invoke `shadow`. " +
+        "Add the release binary (or dist/shadow) to PATH, then run `shadow --version`.",
+    );
+  }
   return {
     code: 0,
-    out: installed.map((skill) => `installed ${skill.name} -> ${skill.path}`).join("\n"),
+    out: lines.join("\n"),
   };
 }

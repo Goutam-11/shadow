@@ -9,6 +9,7 @@ import type { ReportFormat } from "../report.ts";
 import type { SkillTarget } from "../skills.ts";
 import {
   DESCRIBE_HELP,
+  INIT_HELP,
   PR_HELP,
   REVIEW_HELP,
   SKILLS_HELP,
@@ -237,4 +238,59 @@ export function parseSkillsArgs(args: readonly string[]): Parsed<SkillTarget> {
     };
   }
   return { ok: true, args: target };
+}
+
+export interface InitArgs {
+  configOnly: boolean;
+  workflowOnly: boolean;
+  force: boolean;
+  dryRun: boolean;
+}
+
+export function parseInitArgs(args: readonly string[]): Parsed<InitArgs> {
+  let configOnly = false;
+  let workflowOnly = false;
+  let force = false;
+  let dryRun = false;
+
+  for (const arg of args) {
+    if (arg === "--config-only") {
+      configOnly = true;
+      continue;
+    }
+    if (arg === "--workflow-only") {
+      workflowOnly = true;
+      continue;
+    }
+    if (arg === "--force") {
+      force = true;
+      continue;
+    }
+    if (arg === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return {
+        ok: false,
+        result: { code: 2, out: `unknown option for init: ${arg}\n\n${INIT_HELP}` },
+      };
+    }
+    return {
+      ok: false,
+      result: { code: 2, out: `init takes no positional arguments: ${arg}\n\n${INIT_HELP}` },
+    };
+  }
+
+  if (configOnly && workflowOnly) {
+    return {
+      ok: false,
+      result: {
+        code: 2,
+        out: `--config-only and --workflow-only cannot be used together\n\n${INIT_HELP}`,
+      },
+    };
+  }
+
+  return { ok: true, args: { configOnly, workflowOnly, force, dryRun } };
 }
