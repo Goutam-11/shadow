@@ -1742,7 +1742,7 @@ function emptyDiagnostics() {
 function reportWith(findings: Finding[]): ReviewReport {
   return {
     version: 1,
-    tool: { name: "shadow", version: "1.0.1" },
+    tool: { name: "shadow", version: "1.0.2" },
     target: { mode: "local", headSha: "a".repeat(40), baseRef: "main", mergeBase: "b".repeat(40) },
     generatedAt: new Date().toISOString(),
     model: null,

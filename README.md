@@ -56,7 +56,7 @@ jobs:
 
 and set `OPENCODE_API_KEY` in that repo. The `permissions` block must sit on the
 calling job: GitHub passes the caller's token permissions to the called workflow
-as a ceiling. `@v1` is the moving major tag (`v1.0.1` today); pin a full tag or a
+as a ceiling. `@v1` is the moving major tag (`v1.0.2` today); pin a full tag or a
 SHA if you want an exact ref. Full steps, `.review.yml`, and troubleshooting:
 [`docs/SETUP.md`](docs/SETUP.md); the complete config reference is
 [`docs/.review.example.yml`](docs/.review.example.yml).
