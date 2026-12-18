@@ -28,6 +28,11 @@ export interface InstalledSkill {
   path: string;
 }
 
+/** True when the skills' `shadow` command resolves on the supplied PATH. */
+export function shadowOnPath(pathValue: string = process.env.PATH ?? ""): boolean {
+  return Bun.which("shadow", { PATH: pathValue }) !== null;
+}
+
 export function installSkills(options: InstallSkillsOptions = {}): InstalledSkill[] {
   const target = options.target ?? "dsh";
   const home = options.home ?? process.env.HOME ?? homedir();

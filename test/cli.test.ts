@@ -36,6 +36,8 @@ describe("shadow cli", () => {
     expect(result.out).toContain("Usage: shadow <command>");
     expect(result.out).toContain("Exit codes:");
     expect(result.out).toContain("config");
+    expect(result.out).toContain("init");
+    expect(result.out).not.toContain("\n  fix ");
   });
 
   test("no arguments is bad usage", async () => {
@@ -71,9 +73,12 @@ describe("shadow cli", () => {
     for (const flag of ["--format", "--staged", "--branch", "--post", "--suppress", "--help"]) {
       expect(result.out).toContain(flag);
     }
+    expect(result.out).not.toContain("No model");
+    expect(result.out).toContain("deterministic tools and the model");
   });
 
   test("per-command help documents each command's flags", async () => {
+    expect((await run(["init", "--help"])).out).toContain("--dry-run");
     expect((await run(["describe", "--help"])).out).toContain("--post");
     expect((await run(["pr", "--help"])).out).toContain("--format");
     expect((await run(["fix", "--help"])).out).toContain("--from");

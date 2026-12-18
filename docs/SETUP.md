@@ -1,13 +1,35 @@
 # Use shadow in another repository
 
-shadow is consumed from this repository; it is not published to npm and has no
-release binary yet. There are two install paths:
+shadow is consumed from this repository; it is not published to npm. The
+latest release (`v1.0.1` today) publishes a Linux x64 `shadow-linux-x64`
+binary for local use, and the GitHub surface is a reusable workflow. There are
+two install paths:
 
 - **GitHub PR reviews** — your repo calls the reusable workflow. Nothing is
   installed: the workflow checks out the shadow source itself and runs it with
   Bun. This is the path most repos want.
-- **Local CLI and agent skills** — run the CLI from a shadow checkout (or a
-  `dist/shadow` binary) in the repo you want to review.
+- **Local CLI and agent skills** — download the release binary (section 6),
+  put `shadow` on `PATH`, and run it in the repo you want to review.
+
+## Quick start: `shadow init`
+
+From the target repository, after installing the CLI (section 6):
+
+```bash
+shadow init
+gh secret set OPENCODE_API_KEY --repo <owner>/<repo>
+git add .review.yml .github/workflows/shadow.yml
+```
+
+`shadow init` writes a minimal `.review.yml` and
+`.github/workflows/shadow.yml` from checked-in templates and prints the
+remaining next steps. It refuses to overwrite existing files without
+`--force`; `--dry-run` prints the files without writing them. Use
+`--config-only` or `--workflow-only` to generate one file. It never calls
+GitHub or reads a token — run the printed `gh secret set` and `gh label
+create` commands yourself.
+
+The rest of sections 1–3 describes the generated files and the manual path.
 
 The caller job is nine lines — five permission keys plus `uses` and `secrets` —
 and the whole file is about twenty with the triggers. It was written from
@@ -31,7 +53,7 @@ works under the workflow token.
 
 ## 2. Add the caller workflow
 
-Create `.github/workflows/shadow.yml`:
+`shadow init` writes this file; to create it by hand:
 
 ```yaml
 name: shadow
@@ -86,31 +108,29 @@ the model key also works and is stricter:
 
 ## 3. Optional: `.review.yml`
 
-The caller works with no config. A target repo can add `.review.yml` at its
-root to tune the review (all keys optional; see PLAN §4 and this repo's
-`.review.yml` as the reference example):
+The caller works with no config. `shadow init` writes a minimal `.review.yml`,
+and every key is optional. The full reference — including `review.paths`,
+`tools.testCommand`, `budget.contextTokens`, `review.allowEnv`, the complete
+`tools` list and active `feedback` entries — is
+[`docs/.review.example.yml`](.review.example.yml). Copy it to `.review.yml`
+and delete what you do not need.
+
+A minimal starting config equivalent to `shadow init`:
 
 ```yaml
 version: 1
 model: deepseek-v4.1-flash
 review:
   skipDrafts: true
-  instructions: |
-    TypeScript on Bun. Never suggest a new runtime dependency.
-  ignore: ["dist/**", "**/*.lock"]
-  rules: { "ruff/F401": off }
-  context: off      # off | auto — bounded cross-file context
-  verify: off       # off | candidates — one extra refutation call per review
+  allowEnv: false
+  context: off
+  verify: off
 tools:
-  eslint: auto
-  semgrep: true
-  gitleaks: true
-  tests: auto       # off by default; opt in to run tests
-  osv: auto
+  tests: off
 budget:
   maxRequestsPerHour: 40
   maxInlineComments: 5
-feedback: []        # explicit dismissals, see below
+feedback: []
 ```
 
 `review.context: auto` adds local imports, callers and the nearest test for the
@@ -258,12 +278,42 @@ sequenceDiagram
 
 ## 6. Local use in another repo
 
+### Install the release binary
+
+The v1.0.1 release publishes a Linux x64 binary named `shadow-linux-x64`. Other
+platforms can build from source below. Download it from the latest release,
+make it executable, and put it on `PATH`:
+
+```bash
+curl -sSL -o shadow \
+  https://github.com/Goutam-11/shadow/releases/latest/download/shadow-linux-x64
+chmod +x shadow
+mkdir -p "$HOME/.local/bin"
+mv shadow "$HOME/.local/bin/shadow"
+export PATH="$HOME/.local/bin:$PATH"
+shadow --version
+```
+
+Pin `releases/download/v1.0.1/shadow-linux-x64` instead of `latest` if you want
+an exact binary. From the target repository you can then generate the setup
+files and run the CLI:
+
+```bash
+shadow init
+shadow review              # md, current diff vs origin/main
+shadow review --format json
+shadow describe            # PR body sections, empty validation table
+```
+
+### Run from a shadow checkout
+
 From a shadow checkout:
 
 ```bash
-bun src/cli.ts review              # md, current diff vs origin/main
+bun src/cli.ts init
+bun src/cli.ts review
 bun src/cli.ts review --format json
-bun src/cli.ts describe            # PR body sections, empty validation table
+bun src/cli.ts describe
 bun src/cli.ts skills install      # ~/.agents/skills; --target opencode for .opencode/skills
 ```
 
@@ -271,12 +321,19 @@ Or build once and call the binary from anywhere:
 
 ```bash
 bun run build                      # dist/shadow
-./dist/shadow review
+./dist/shadow --version
+./dist/shadow init
 ```
+
+To install the built binary on `PATH`, copy it to a directory already on
+`PATH` (for example, `install -m 755 dist/shadow "$HOME/.local/bin/shadow"`).
 
 `shadow skills install` writes `shadow-review`, `shadow-describe` and
 `shadow-pr`; those skills drive the same pipeline, so a local review and a CI
-review agree about the same code.
+review agree about the same code. The installed skills invoke `shadow`, so
+`shadow` must be on `PATH`; `shadow skills install` prints a warning when it
+is not. Install the release binary (or put `dist/shadow` on `PATH`) before
+using them.
 
 ## Troubleshooting
 
@@ -294,6 +351,8 @@ review agree about the same code.
 | warning: `package.json has no supported lockfile` | no `bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock` at the root | add a supported lockfile, or install dependencies in your own workflow step before calling shadow |
 | `tsc: skipped — version mismatch` | a `tsc` on `PATH` is not the pinned 5.9.3 | the workflow sets `SHADOW_TSC` to the pinned binary; locally set `SHADOW_TSC` or install typescript 5.9.3 |
 | `semgrep: skipped — no local rule config` | no target rule file and shadow's fallback rules were not copied (a local CLI run, or `.shadow-src` is unavailable) | add a target `.semgrep.yml` or run through `review.yml`, which copies shadow's rules when the target has none |
+| `shadow: command not found` after `shadow skills install` | the skills invoke `shadow` from `PATH`, but the binary is not installed there | install the release binary in `~/.local/bin` (or put `dist/shadow` on `PATH`); `shadow skills install` warns when it is missing |
+| `shadow init` says it refuses to overwrite | `.review.yml` or `.github/workflows/shadow.yml` already exists | re-run with `--force`, or use `--dry-run` to preview without writing |
 
 ## What is not verified
 

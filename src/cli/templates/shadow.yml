@@ -1,0 +1,18 @@
+name: shadow
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+
+jobs:
+  shadow:
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: write
+      statuses: write
+    uses: Goutam-11/shadow/.github/workflows/review.yml@v1
+    secrets: inherit

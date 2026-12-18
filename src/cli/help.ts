@@ -11,10 +11,10 @@ export const USAGE = `shadow ${VERSION} — personal pull-request reviewer
 Usage: shadow <command> [options]
 
 Commands:
+  init        Write .review.yml and .github/workflows/shadow.yml
   review      Review local changes against origin/main
   describe    Write a PR body in the repo's template
   pr <n>      Review or respond to a pull request
-  fix         Apply high-confidence suggestions from a report
   skills      Install the agent skills into ~/.agents/skills
   config      Inspect the resolved configuration (config check)
 
@@ -41,7 +41,22 @@ Options:
   --suppress <rule>         Drop a rule for this run (repeatable)                 [D21]
   -h, --help                Print this help
 
-Phase 1 runs git, deterministic tools and the report serialisers. No model.`;
+Runs git, deterministic tools and the model; \`--post\` needs GITHUB_TOKEN or GH_TOKEN.`;
+
+export const INIT_HELP = `shadow init — write the review config and GitHub workflow
+
+Usage: shadow init [options]
+
+Options:
+  --config-only    Write .review.yml only
+  --workflow-only  Write .github/workflows/shadow.yml only
+  --force          Overwrite existing files
+  --dry-run        Print the files without writing them
+  -h, --help       Print this help
+
+Writes checked-in templates for a repo using the reusable workflow. It never
+calls GitHub; run the printed \`gh secret set\` and \`gh label create\` steps
+yourself.`;
 
 export const DESCRIBE_HELP = `shadow describe — write a PR body in the repo's template
 
@@ -87,7 +102,8 @@ Options:
   --target <dsh|opencode>  Install target (default: dsh)  [M6]
   -h, --help               Print this help
 
-Writes three SKILL.md directories; the skill runs the CLI and interprets JSON.`;
+Writes three SKILL.md directories; the skill runs the CLI and interprets JSON.
+Warns when \`shadow\` is not on PATH.`;
 
 export const CONFIG_HELP = `shadow config — inspect configuration
 

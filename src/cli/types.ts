@@ -15,6 +15,8 @@ export interface CliResult {
 export interface CliOptions {
   cwd?: string;
   home?: string;
+  /** Injected PATH for commands that check whether `shadow` is installed. */
+  pathEnv?: string;
   toolPaths?: ToolPaths;
   modelClient?: ModelClient;
   /** Injected by tests; production builds a client from GITHUB_TOKEN/GH_TOKEN. */
