@@ -79,7 +79,12 @@ describe("shadow init", () => {
 
     const parsed = parseWorkflow(workflow);
     expect(parsed.name).toBe("shadow");
-    expect(parsed.on?.pull_request?.types).toEqual(["opened", "synchronize", "reopened"]);
+    expect(parsed.on?.pull_request?.types).toEqual([
+      "opened",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+    ]);
     expect(parsed.on?.issue_comment?.types).toEqual(["created"]);
     expect(parsed.jobs?.shadow?.permissions).toEqual({
       contents: "read",

@@ -222,4 +222,48 @@ describe("github client", () => {
     expect(calls[0]?.url).toContain(`/statuses/${"a".repeat(40)}`);
     expect(calls[0]?.body).toMatchObject({ state: "failure", context: "shadow", description: "1 blocker" });
   });
+
+  test("maps PR label names and check-run app identity", async () => {
+    const prClient = clientWith(() =>
+      jsonResponse({
+        number: 11,
+        state: "open",
+        draft: false,
+        title: "t",
+        body: "",
+        labels: [{ name: "shadow:skip" }, { name: 7 }, null],
+        head: { sha: "a".repeat(40), ref: "feat/x", repo: { full_name: "Goutam-11/shadow" } },
+        base: { sha: "b".repeat(40), ref: "main" },
+        user: { login: "Goutam-11", type: "User" },
+      }),
+    );
+    const pr = await prClient.client.getPullRequest("Goutam-11", "shadow", 11);
+    expect(pr.labels).toEqual(["shadow:skip"]);
+
+    const checkClient = clientWith(() =>
+      jsonResponse({
+        check_runs: [
+          {
+            id: 7,
+            name: "shadow",
+            status: "completed",
+            conclusion: "success",
+            head_sha: "a".repeat(40),
+            app: { id: 222, slug: "shadow-sama-bot", name: "shadow-sama" },
+          },
+          {
+            id: 8,
+            name: "shadow",
+            status: "completed",
+            conclusion: "success",
+            head_sha: "a".repeat(40),
+            app: null,
+          },
+        ],
+      }),
+    );
+    const runs = await checkClient.client.listCheckRuns("Goutam-11", "shadow", "a".repeat(40));
+    expect(runs[0]?.app).toEqual({ id: 222, slug: "shadow-sama-bot", name: "shadow-sama" });
+    expect(runs[1]?.app).toBeNull();
+  });
 });

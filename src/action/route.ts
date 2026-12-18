@@ -13,7 +13,14 @@ export type RoutedEvent =
     }
   | { kind: "describe"; owner: string; repo: string; number: number }
   | { kind: "ask"; owner: string; repo: string; number: number; question: string }
-  | { kind: "skip"; reason: string; log?: string };
+  | { kind: "skip"; reason: string; log?: string; check?: SkipCheckTarget };
+
+/** The PR head a visible skip check may be posted on (same-repo PR events). */
+export interface SkipCheckTarget {
+  owner: string;
+  repo: string;
+  headSha: string;
+}
 
 export interface RouteOptions {
   skipDrafts: boolean;
@@ -33,7 +40,12 @@ export function routeEvent(eventName: string, payload: unknown, options: RouteOp
 
   if (eventName === "pull_request") {
     const action = stringField(root, "action");
-    if (action !== "opened" && action !== "synchronize" && action !== "reopened") {
+    if (
+      action !== "opened" &&
+      action !== "synchronize" &&
+      action !== "reopened" &&
+      action !== "ready_for_review"
+    ) {
       return { kind: "skip", reason: `pull_request action ${action || "(none)"} is not handled` };
     }
     const sender = asRecord(root.sender);
@@ -41,15 +53,32 @@ export function routeEvent(eventName: string, payload: unknown, options: RouteOp
 
     const pr = asRecord(root.pull_request);
     if (pr === undefined) return { kind: "skip", reason: "event has no pull_request" };
+    const head = asRecord(pr.head);
+    const headSha = stringField(head, "sha");
+    const check =
+      headSha === "" ? undefined : { owner, repo, headSha };
     if (pr.draft === true && options.skipDrafts) {
-      return { kind: "skip", reason: "draft PR and review.skipDrafts is true" };
+      return {
+        kind: "skip",
+        reason: "draft PR and review.skipDrafts is true",
+        ...(check === undefined ? {} : { check }),
+      };
     }
     if (hasSkipMarker(stringField(pr, "title")) || hasSkipMarker(stringField(pr, "body"))) {
-      return { kind: "skip", reason: "[skip shadow] marker in title or body" };
+      return {
+        kind: "skip",
+        reason: "[skip shadow] marker in title or body",
+        ...(check === undefined ? {} : { check }),
+      };
     }
-    if (hasSkipLabel(pr.labels)) return { kind: "skip", reason: "shadow:skip label" };
+    if (hasSkipLabel(pr.labels)) {
+      return {
+        kind: "skip",
+        reason: "shadow:skip label",
+        ...(check === undefined ? {} : { check }),
+      };
+    }
 
-    const head = asRecord(pr.head);
     const headRepo = head === undefined ? undefined : asRecord(head.repo);
     if (stringField(headRepo, "full_name") !== "" && stringField(headRepo, "full_name") !== fullName) {
       return { kind: "skip", reason: "fork pull request (the model key must not reach forks)" };
@@ -57,7 +86,6 @@ export function routeEvent(eventName: string, payload: unknown, options: RouteOp
 
     const number = numberField(pr, "number") ?? numberField(root, "number");
     if (number === undefined) return { kind: "skip", reason: "event has no pull request number" };
-    const headSha = stringField(head, "sha");
     return {
       kind: "review",
       owner,
@@ -119,6 +147,7 @@ export function guardAgainstReview(pr: PullRequestInfo, config: ShadowConfig): s
   if (pr.authorType === "Bot") return "PR author is a bot";
   if (pr.draft && config.review.skipDrafts) return "draft PR and review.skipDrafts is true";
   if (hasSkipMarker(pr.title) || hasSkipMarker(pr.body)) return "[skip shadow] marker in title or body";
+  if ((pr.labels ?? []).some((label) => label === "shadow:skip")) return "shadow:skip label";
   return undefined;
 }
 

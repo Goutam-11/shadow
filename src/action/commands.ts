@@ -15,6 +15,10 @@ export async function runDescribeCommand(
   const { owner, repo, number } = routed;
   try {
     const pr = await input.client.getPullRequest(owner, repo, number);
+    if ((pr.labels ?? []).includes("shadow:skip")) {
+      log("shadow skipped: shadow:skip label");
+      return { code: 0, out: "skipped: shadow:skip label" };
+    }
     if (readHead(input.cwd) !== pr.headSha) {
       throw new ActionError("github", `checkout HEAD is not the PR head ${pr.headSha.slice(0, 7)}`);
     }
@@ -72,6 +76,10 @@ export async function runAskCommand(
   const { owner, repo, number } = routed;
   try {
     const pr = await input.client.getPullRequest(owner, repo, number);
+    if ((pr.labels ?? []).includes("shadow:skip")) {
+      log("shadow skipped: shadow:skip label");
+      return { code: 0, out: "skipped: shadow:skip label" };
+    }
     if (readHead(input.cwd) !== pr.headSha) {
       throw new ActionError("github", `checkout HEAD is not the PR head ${pr.headSha.slice(0, 7)}`);
     }

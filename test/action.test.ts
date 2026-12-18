@@ -173,7 +173,7 @@ function prPayload(pr: PullRequestInfo): unknown {
       draft: pr.draft,
       title: pr.title,
       body: pr.body,
-      labels: [],
+      labels: (pr.labels ?? []).map((name) => ({ name })),
       head: {
         sha: pr.headSha,
         ref: pr.headRef,
@@ -191,6 +191,7 @@ async function runFixture(input: {
   model?: ModelClient;
   payload?: unknown;
   config?: ShadowConfig;
+  checkAppId?: number;
 }) {
   const pr = input.pr ?? prFor(input.repo);
   const config = input.config ?? fixtureConfig(input.repo.root);
@@ -199,6 +200,7 @@ async function runFixture(input: {
     eventName: "pull_request",
     payload: input.payload ?? prPayload(pr),
     config,
+    ...(input.checkAppId === undefined ? {} : { checkAppId: input.checkAppId }),
     client: input.fake,
     modelClient: input.model ?? recordedClient(),
     log: () => {},
@@ -240,8 +242,8 @@ function priorBody(id: string, severity: Severity, title: string): string {
 describe("phase 3 — event routing (F1/F3)", () => {
   const repo = { headSha: "a".repeat(40), baseSha: "b".repeat(40), branch: "feat/x" };
 
-  test("pull_request opened is a review; synchronize and reopened too", () => {
-    for (const action of ["opened", "synchronize", "reopened"]) {
+  test("pull_request opened is a review; synchronize, reopened and ready_for_review too", () => {
+    for (const action of ["opened", "synchronize", "reopened", "ready_for_review"]) {
       const payload = prPayload(prFor(repo)) as { action: string };
       payload.action = action;
       expect(routeEvent("pull_request", payload, { skipDrafts: true }).kind).toBe("review");
@@ -398,7 +400,7 @@ describe("phase 3 — first review (F1)", () => {
     expect(walkthrough).toContain("- **Tests:** not run");
   });
 
-  test("a draft PR is skipped before any write", async () => {
+  test("a draft PR posts a neutral skipped check and no review comment", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);
     const pr = { ...prFor(repo), draft: true };
@@ -411,7 +413,57 @@ describe("phase 3 — first review (F1)", () => {
     expect(result.code).toBe(0);
     expect(result.out).toContain("draft");
     expect(fake.issueComments).toHaveLength(0);
+    expect(fake.checkRunCreates).toBe(1);
+    expect(fake.checkRuns[0]?.conclusion).toBe("neutral");
+    expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: skipped");
+  });
+
+  test("a skipped draft falls back to a successful commit status when checks are unavailable", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = { ...prFor(repo), draft: true };
+    const fake = new FakeGitHub({
+      pr,
+      files: changedFiles(),
+      checksUnavailable: true,
+    });
+    const payload = prPayload(pr) as Record<string, unknown>;
+    (payload.pull_request as Record<string, unknown>).draft = true;
+
+    const result = await runFixture({ repo, pr, fake, payload });
+
+    expect(result.code).toBe(0);
     expect(fake.checkRunCreates).toBe(0);
+    expect(fake.commitStatuses.map((status) => status.state)).toEqual(["pending", "success"]);
+    expect(fake.commitStatuses.at(-1)?.context).toBe("shadow");
+    expect(fake.commitStatuses.at(-1)?.description).toContain("shadow: skipped");
+  });
+
+  test("marking a draft ready_for_review updates the skipped check with the review result", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const draft = { ...prFor(repo), draft: true };
+    const draftFake = new FakeGitHub({ pr: draft, files: changedFiles() });
+    const draftPayload = prPayload(draft) as Record<string, unknown>;
+    (draftPayload.pull_request as Record<string, unknown>).draft = true;
+    await runFixture({ repo, pr: draft, fake: draftFake, payload: draftPayload });
+    expect(draftFake.checkRuns[0]?.conclusion).toBe("neutral");
+
+    const ready = { ...prFor(repo), draft: false };
+    const readyFake = new FakeGitHub({
+      pr: ready,
+      files: changedFiles(),
+      checkRuns: draftFake.checkRuns,
+    });
+    const readyPayload = prPayload(ready) as Record<string, unknown>;
+    readyPayload.action = "ready_for_review";
+    const result = await runFixture({ repo, pr: ready, fake: readyFake, payload: readyPayload });
+
+    expect(result.code).toBe(0);
+    expect(readyFake.checkRunCreates).toBe(0);
+    expect(readyFake.checkRuns[0]?.status).toBe("completed");
+    expect(readyFake.checkRuns[0]?.conclusion).not.toBe("neutral");
+    expect(readyFake.checkRunUpdates.at(-1)?.input.output?.title).not.toBe("shadow: skipped");
   });
 
   test("everything skipped posts no comment and leaves the check green", async () => {
@@ -747,6 +799,184 @@ describe("phase 3 — check runs and failure comments (issue #6)", () => {
     expect(fake.checkRunCreates).toBe(0);
     expect(fake.checkRunUpdates[0]?.id).toBe(99);
     expect(fake.checkRuns[0]?.status).toBe("completed");
+  });
+
+  test("switching fallback to App on an existing SHA creates a fresh run after a foreign PATCH 403", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const foreignApp = { id: 111, slug: "github-actions", name: "GitHub Actions" };
+    const ownApp = { id: 222, slug: "shadow-sama-bot", name: "shadow-sama" };
+    const foreign: CheckRunInfo = {
+      id: 99,
+      name: "shadow",
+      status: "completed",
+      conclusion: "success",
+      headSha: repo.headSha,
+      app: foreignApp,
+    };
+    const fake = new FakeGitHub({
+      pr,
+      files: changedFiles(),
+      checkRuns: [foreign],
+      app: ownApp,
+    });
+
+    const result = await runFixture({ repo, pr, fake });
+
+    expect(result.code).toBe(0);
+    expect(fake.checkRunCreates).toBe(1);
+    expect(fake.checkRuns.find((run) => run.id === 99)?.conclusion).toBe("success");
+    expect(fake.checkRunUpdates.some((update) => update.id === 99)).toBe(false);
+    const fresh = fake.checkRuns.find((run) => run.id !== 99);
+    expect(fresh?.app?.id).toBe(ownApp.id);
+    expect(fresh?.status).toBe("completed");
+    expect(fresh?.conclusion).not.toBeNull();
+    expect(fake.checkRunUpdates.some((update) => update.id === fresh?.id)).toBe(true);
+  });
+
+  test("a known check App id filters out another App's run before PATCH", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const ownApp = { id: 222, slug: "shadow-sama-bot", name: "shadow-sama" };
+    const foreignApp = { id: 111, slug: "github-actions", name: "GitHub Actions" };
+    const own: CheckRunInfo = {
+      id: 50,
+      name: "shadow",
+      status: "in_progress",
+      conclusion: null,
+      headSha: repo.headSha,
+      app: ownApp,
+    };
+    const foreign: CheckRunInfo = {
+      id: 99,
+      name: "shadow",
+      status: "completed",
+      conclusion: "success",
+      headSha: repo.headSha,
+      app: foreignApp,
+    };
+    const fake = new FakeGitHub({
+      pr,
+      files: changedFiles(),
+      checkRuns: [own, foreign],
+      app: ownApp,
+    });
+
+    await runFixture({ repo, pr, fake, checkAppId: ownApp.id });
+
+    expect(fake.checkRunCreates).toBe(0);
+    expect(fake.checkRunUpdates.every((update) => update.id === own.id)).toBe(true);
+    expect(fake.checkRuns.find((run) => run.id === 99)?.conclusion).toBe("success");
+    expect(fake.checkRuns.find((run) => run.id === 50)?.status).toBe("completed");
+  });
+
+  test("a known App id still reuses an unattributed check run", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const ownApp = { id: 222, slug: "shadow-sama-bot", name: "shadow-sama" };
+    const existing: CheckRunInfo = {
+      id: 50,
+      name: "shadow",
+      status: "in_progress",
+      conclusion: null,
+      headSha: repo.headSha,
+      app: null,
+    };
+    const fake = new FakeGitHub({
+      pr,
+      files: changedFiles(),
+      checkRuns: [existing],
+      app: ownApp,
+    });
+
+    await runFixture({ repo, pr, fake, checkAppId: ownApp.id });
+
+    expect(fake.checkRunCreates).toBe(0);
+    expect(fake.checkRunUpdates.some((update) => update.id === 50)).toBe(true);
+  });
+
+  test("shadow:skip label skips @shadow review with a neutral check and no comments", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = { ...prFor(repo), labels: ["shadow:skip"] };
+    const fake = new FakeGitHub({ pr, files: changedFiles() });
+
+    const pushed = await runFixture({ repo, pr, fake });
+    expect(pushed.code).toBe(0);
+    expect(pushed.out).toContain("shadow:skip label");
+    expect(fake.issueComments).toHaveLength(0);
+    expect(fake.reviewComments).toHaveLength(0);
+    expect(fake.checkRunCreates).toBe(1);
+    expect(fake.checkRuns[0]?.conclusion).toBe("neutral");
+
+    const command = await runAction({
+      cwd: repo.root,
+      eventName: "issue_comment",
+      payload: {
+        action: "created",
+        repository: { full_name: "Goutam-11/shadow" },
+        issue: { number: 11, pull_request: {} },
+        comment: {
+          body: "@shadow review",
+          author_association: "OWNER",
+          user: { login: "Goutam-11", type: "User" },
+        },
+        sender: { login: "Goutam-11", type: "User" },
+      },
+      config: fixtureConfig(repo.root),
+      client: fake,
+      modelClient: recordedClient(),
+      log: () => {},
+    });
+    expect(command.code).toBe(0);
+    expect(command.out).toContain("shadow:skip label");
+    expect(fake.issueComments).toHaveLength(0);
+    expect(fake.reviewComments).toHaveLength(0);
+    expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: skipped");
+    expect(fake.checkRuns[0]?.conclusion).toBe("neutral");
+  });
+
+  test("@shadow review posts a neutral check for closed and bot-authored PRs", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const cases: Array<{ pr: PullRequestInfo; reason: string }> = [
+      { pr: { ...prFor(repo), state: "closed" }, reason: "pull request is not open" },
+      {
+        pr: { ...prFor(repo), authorLogin: "dependabot[bot]", authorType: "Bot" },
+        reason: "PR author is a bot",
+      },
+    ];
+    for (const entry of cases) {
+      const fake = new FakeGitHub({ pr: entry.pr, files: changedFiles() });
+      const result = await runAction({
+        cwd: repo.root,
+        eventName: "issue_comment",
+        payload: {
+          action: "created",
+          repository: { full_name: "Goutam-11/shadow" },
+          issue: { number: 11, pull_request: {} },
+          comment: {
+            body: "@shadow review",
+            author_association: "OWNER",
+            user: { login: "Goutam-11", type: "User" },
+          },
+          sender: { login: "Goutam-11", type: "User" },
+        },
+        config: fixtureConfig(repo.root),
+        client: fake,
+        modelClient: recordedClient(),
+        log: () => {},
+      });
+      expect(result.code).toBe(0);
+      expect(result.out).toContain(entry.reason);
+      expect(fake.issueComments).toHaveLength(0);
+      expect(fake.checkRunCreates).toBe(1);
+      expect(fake.checkRuns[0]?.conclusion).toBe("neutral");
+      expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: skipped");
+    }
   });
 
   test("a failure posts a marker comment and a failed check; the next success resolves it", async () => {

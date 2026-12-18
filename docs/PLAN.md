@@ -19,11 +19,11 @@ Visual direction of the product surfaces is out of scope: the surfaces are a Git
 | D7 | Repo home | Public repo `Goutam-11/shadow`, local `~/personal-projects/shadow` |
 | D8 | Inline findings | Inline comment with a committable `suggestion` when a concrete replacement exists; file-level findings stay in the summary |
 | D9 | Walkthrough | Summary + changed-files table + exactly one mermaid diagram + effort 1–5, inside a collapsible block |
-| D10 | Severity and gate | 4 levels (`blocker`/`major`/`minor`/`nit`); check fails only on `blocker`; a status is posted on every run including crashes |
+| D10 | Severity and gate | 4 levels (`blocker`/`major`/`minor`/`nit`); check fails only on `blocker`; intentional same-repo skips post a visible neutral `shadow` check so a required check does not deadlock; a status is posted on every run including crashes |
 | D11 | State | Stateless — marker comment + reviewed SHA; dedupe by finding hash |
 | D12 | Tools in v1 | eslint/biome + tsc (JS/TS), ruff + mypy (Python) where manifests exist; semgrep + gitleaks everywhere; `osv-scanner` over changed manifests/lockfiles when installed (skipped with a note otherwise) |
 | D13 | Re-review | Delta since last reviewed SHA; prior findings whose anchor line is unchanged stay open and keep gating; a vanished finding gets a `fixed in <sha>` reply only when its anchor line is inside a changed range of the delta |
-| D14 | Triggers | Auto on `pull_request` opened/synchronize + `@shadow review\|describe\|ask` in a PR comment |
+| D14 | Triggers | Auto on `pull_request` opened/synchronize/reopened/ready_for_review + `@shadow review\|describe\|ask` in a PR comment from `OWNER`/`MEMBER`/`COLLABORATOR` |
 | D15 | Diff budget | Skip generated/lock/vendor/binary, cap 500 changed lines per file, report every skip |
 | D16 | Skills shipped | `shadow-review`, `shadow-describe`, `shadow-pr` — three `SKILL.md` files |
 | D17 | Skill architecture | The skill runs the CLI and interprets JSON, then applies an agent-side review protocol (lenses, verification, reporting). No model system prompt lives in a skill; that stays in `prompt.ts` |
@@ -372,9 +372,9 @@ rest of the diff. `readFileAtRevision` in `src/git/` is the read path, and
 
 ## 5. Core flows
 
-**F1 — PR opened or synchronised (`pull_request`, action `opened|synchronize|reopened`)**
+**F1 — PR opened, synchronised or marked ready (`pull_request`, action `opened|synchronize|reopened|ready_for_review`)**
 
-1. Guard: bot actor, draft PR (`skipDrafts`), title/body `[skip shadow]`, label `shadow:skip` → exit 0 with no writes.
+1. Guard: bot actor, draft PR (`skipDrafts`), title/body `[skip shadow]`, label `shadow:skip` → exit 0 with no review write; same-repo skips with a head SHA post a neutral `shadow: skipped` check explaining the reason. Fork PRs are refused by the workflow guard before shadow runs and get no check.
 2. `GET /pulls/{n}` → `head.sha`, `base.ref`. `GET /pulls/{n}/files`.
 3. Merge-base the two SHAs; compute the delta against the last reviewed SHA if a marker comment exists (F2), else `merge_base..head`.
 4. `git.ts` classifies files; applies ignore globs and the 500-line cap; records skips.
@@ -383,7 +383,7 @@ rest of the diff. `readFileAtRevision` in `src/git/` is the read path, and
 7. Validate: parse JSON (or extract the first fenced block), check schema, drop findings whose line is outside the changed hunks, keep up to 20 findings for the walkthrough digest and inline candidates.
 8. Dedupe against existing shadow comments by `id`. On a delta, old ids whose anchor line is unchanged stay open and are carried into the report/check summary; absent old ids whose anchor line changed and whose file still exists get `fixed in <sha>` replies (F2).
 9. Upsert the walkthrough (PATCH the marker comment, else create it), then `POST /pulls/{n}/reviews` with `event: COMMENT` and the inline findings that pass the noise cap (§6).
-10. `POST /check-runs` named `shadow`, conclusion `success` unless a `blocker` exists, annotations = findings; fallback to `POST /statuses/{sha}` if `checks: write` is unavailable.
+10. `POST /check-runs` named `shadow`, conclusion `success` unless a `blocker` exists, annotations = findings; an intentional skip posts `neutral` with title `shadow: skipped`; fallback to `POST /statuses/{sha}` if `checks: write` is unavailable (neutral maps to `success`).
 11. On any stage error after one retry: failure comment + failed check (D27).
 
 **F2 — delta re-review**
@@ -395,8 +395,9 @@ Prior findings are not assumed fixed just because the delta ran. The prior inlin
 **F3 — comment command (`issue_comment`, `created`)**
 
 1. Ignore `user.type === 'Bot'` (self-loop) and bodies without a leading `@shadow`.
-2. Author must be `OWNER`, `MEMBER` or `COLLABORATOR`; anything else is logged and ignored.
+2. Author must be `OWNER`, `MEMBER` or `COLLABORATOR`; the workflow guard rejects anything else before the review runner starts, and the action logs and ignores it as a second line of defence.
 3. Parse `@shadow review | describe | ask <text>`; `describe` regenerates the PR body with `PATCH /pulls/{n}` (only when the existing body contains the marker `<!-- shadow:describe -->`), `ask` answers in one comment, `review` re-runs F1 with `--force`.
+4. If the PR carries the `shadow:skip` label, all three commands exit 0 without writing a comment or body change. `review` also posts the same neutral `shadow: skipped` check.
 
 **F4 — local review**
 
@@ -603,7 +604,8 @@ next: shadow fix --from .shadow/report.json --dry-run
 | First review vs re-review | Re-review edits the same comment, adds `reviewed 2 new commits since 9f2c1a4` |
 | Truncated file | Listed under `Truncated:` with kept/total counts |
 | Stranger comments `@shadow` | No reply at all; one log line `ignored command from <login> (<association>)` |
-| Draft PR | No comment, no check when `skipDrafts: true` |
+| Draft PR | No comment; neutral `shadow: skipped` check when `skipDrafts: true`; `ready_for_review` updates it with the review result |
+| `[skip shadow]` / `shadow:skip` | No comment; neutral `shadow: skipped` check; commands silenced too |
 | Budget hit | `shadow paused: 40 requests this hour (budget.maxRequestsPerHour). Raise it in .review.yml to continue.` |
 | Bot's own comment | Ignored by the `user.type === 'Bot'` guard |
 
@@ -650,6 +652,21 @@ next: shadow fix --from .shadow/report.json --dry-run
 | M9 | Auto-approve | Never. The bot can pass a check; it cannot approve a PR |
 
 ## Amendments
+
+- **D10/D14 — check ownership, draft→ready and skip/required-check semantics (#53).**
+  D10 now states that intentional same-repo skips post a visible neutral
+  `shadow` check (success commit status fallback) so a required `shadow` check
+  does not deadlock drafts, skip markers, or `shadow:skip` PRs. Reason: the
+  guard used to exit with no check, which left branch protection waiting
+  forever; `neutral`, `skipped`, and `success` all satisfy required checks, so
+  the skip stays honest while unblocking the gate. D14 adds
+  `ready_for_review`; without it a draft marked ready never started a review.
+  It also records `reopened` (already routed) and spells out that comment
+  commands are gated on
+  `OWNER`/`MEMBER`/`COLLABORATOR` in the workflow guard before the runner
+  starts (M7 semantics unchanged, just moved earlier to save minutes). Fork
+  PRs remain excluded by D6 and post no check; documented as a required-check
+  exception.
 
 - **D13 — delta carry-forward and anchor-based fixed replies (#44).**
   The row now reads: prior findings whose anchor line is unchanged in a delta stay

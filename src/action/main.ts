@@ -4,6 +4,7 @@ import { ConfigError, loadConfig, type ShadowConfig } from "../config.ts";
 import { readCommit, readFileAtRevision } from "../git.ts";
 import { createGitHubClient, type GitHubClient, type Logger } from "../github.ts";
 import { ModelError, createOpenCodeClient, type ModelClient } from "../model.ts";
+import { postSkippedCheck } from "./check.ts";
 import { runAskCommand, runDescribeCommand } from "./commands.ts";
 import { messageOf } from "./helpers.ts";
 import { runReview } from "./review.ts";
@@ -184,6 +185,17 @@ export async function runAction(input: ActionInput): Promise<ActionResult> {
   if (routed.kind === "skip") {
     if (routed.log !== undefined) log(routed.log);
     log(`shadow skipped: ${routed.reason}`);
+    if (routed.check !== undefined) {
+      await postSkippedCheck({
+        client: input.client,
+        owner: routed.check.owner,
+        repo: routed.check.repo,
+        headSha: routed.check.headSha,
+        reason: routed.reason,
+        log,
+        ...(input.checkAppId === undefined ? {} : { appId: input.checkAppId }),
+      });
+    }
     return { code: 0, out: `skipped: ${routed.reason}` };
   }
 
@@ -239,6 +251,7 @@ export async function main(
   }
 
   const apiKey = env.OPENCODE_API_KEY ?? "";
+  const checkAppId = positiveInteger(env.SHADOW_CHECK_APP_ID);
   const modelClient: ModelClient =
     options.modelClient ??
     (apiKey === ""
@@ -254,11 +267,18 @@ export async function main(
     eventName,
     payload,
     config: policy.config,
+    ...(checkAppId === undefined ? {} : { checkAppId }),
     ...(policy.note === undefined ? {} : { policyNote: policy.note }),
     client,
     modelClient,
     log,
   });
+}
+
+function positiveInteger(value: string | undefined): number | undefined {
+  if (value === undefined || !/^\d+$/.test(value.trim())) return undefined;
+  const parsed = Number(value.trim());
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

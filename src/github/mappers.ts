@@ -7,6 +7,7 @@
 
 import { GitHubError } from "./errors.ts";
 import type {
+  CheckRunApp,
   CheckOutput,
   CheckRunInfo,
   GitHubAuthorType,
@@ -38,6 +39,14 @@ export function mapPullRequest(raw: unknown, owner: string, repo: string, number
     baseSha: requiredString(base, "sha"),
     authorLogin: isRecord(user) ? stringOr(user, "login") : "",
     authorType: authorType(user),
+    labels:
+      isRecord(raw) && Array.isArray(raw.labels)
+        ? raw.labels
+            .map((label) =>
+              isRecord(label) && typeof label.name === "string" ? label.name : undefined,
+            )
+            .filter((name): name is string => name !== undefined)
+        : [],
   };
 }
 
@@ -75,6 +84,17 @@ export function mapCheckRun(raw: unknown): CheckRunInfo {
     status: stringOr(raw, "status"),
     conclusion: nullableString(raw, "conclusion"),
     headSha: stringOr(raw, "head_sha"),
+    app: mapCheckRunApp(raw),
+  };
+}
+
+function mapCheckRunApp(raw: unknown): CheckRunApp | null {
+  const app = isRecord(raw) ? raw.app : undefined;
+  if (!isRecord(app) || typeof app.id !== "number" || !Number.isInteger(app.id)) return null;
+  return {
+    id: app.id,
+    slug: stringOr(app, "slug"),
+    name: stringOr(app, "name"),
   };
 }
 

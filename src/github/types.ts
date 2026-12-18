@@ -26,6 +26,8 @@ export interface PullRequestInfo {
   baseSha: string;
   authorLogin: string;
   authorType: GitHubAuthorType;
+  /** Label names on the PR, e.g. `shadow:skip`. */
+  labels?: string[];
 }
 
 export interface IssueComment {
@@ -81,6 +83,14 @@ export interface CheckRunInfo {
   status: string;
   conclusion: string | null;
   headSha: string;
+  /** App that owns the run; only it may PATCH the check run. */
+  app?: CheckRunApp | null;
+}
+
+export interface CheckRunApp {
+  id: number;
+  slug?: string;
+  name?: string;
 }
 
 export type AnnotationLevel = "notice" | "warning" | "failure";

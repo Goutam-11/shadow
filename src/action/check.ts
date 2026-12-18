@@ -95,7 +95,7 @@ export async function loadAnnotations(
     });
 }
 
-type Conclusion = "success" | "failure";
+type Conclusion = "success" | "failure" | "neutral";
 
 interface CheckReporterInput {
   conclusion: Conclusion;
@@ -122,10 +122,21 @@ export class CheckReporter {
     repo: string,
     headSha: string,
     log: Logger,
+    options: { appId?: number } = {},
   ): Promise<CheckReporter> {
     try {
       const existing = (await client.listCheckRuns(owner, repo, headSha))
         .filter((run) => run.name === CHECK_RUN_NAME)
+        // A check run can only be patched by the App that created it. When the
+        // current App id is known, ignore runs owned by a different app but
+        // keep an unattributed run as a candidate (PATCH still fails closed
+        // with 403 and creates a fresh run when it belongs to another app).
+        .filter(
+          (run) =>
+            options.appId === undefined ||
+            run.app == null ||
+            run.app.id === options.appId,
+        )
         .sort((left, right) => right.id - left.id)[0];
 
       if (existing !== undefined) {
@@ -135,12 +146,22 @@ export class CheckReporter {
             startedAt: new Date().toISOString(),
             output: { title: "shadow: reviewing", summary: "The review started." },
           });
+          return new CheckReporter(client, owner, repo, headSha, "checks", existing.id, log);
         } catch (error) {
-          // A completed run cannot always go back to in_progress; completing it
-          // later is still correct, and recreating it would leave two runs.
-          log(`could not mark check run ${existing.id} in progress: ${messageOf(error)}`);
+          if (error instanceof GitHubError && error.status === 403) {
+            // A foreign App owns this `shadow` run (for example when switching
+            // from the fallback token to the App on an existing SHA). It cannot
+            // be modified, so leave it and create a fresh run below.
+            log(
+              `check run ${existing.id} belongs to another app; creating a fresh shadow run`,
+            );
+          } else {
+            // A completed run cannot always go back to in_progress; completing
+            // it later is still correct, and recreating it would leave two runs.
+            log(`could not mark check run ${existing.id} in progress: ${messageOf(error)}`);
+            return new CheckReporter(client, owner, repo, headSha, "checks", existing.id, log);
+          }
         }
-        return new CheckReporter(client, owner, repo, headSha, "checks", existing.id, log);
       }
 
       const created = await client.createCheckRun(owner, repo, {
@@ -168,7 +189,7 @@ export class CheckReporter {
   async complete(input: CheckReporterInput): Promise<void> {
     if (this.mode === "status") {
       await this.client.createCommitStatus(this.owner, this.repo, this.headSha, {
-        state: input.conclusion,
+        state: input.conclusion === "failure" ? "failure" : "success",
         context: CHECK_RUN_NAME,
         description: truncate(`${input.title}: ${input.summary}`, 140),
       });
@@ -201,5 +222,39 @@ export class CheckReporter {
           : { text: `${input.annotations.length} annotation(s) attached.` }),
       },
     });
+  }
+}
+
+/**
+ * Post a visible, non-failing `shadow` check for an intentional skip (draft,
+ * skip marker, `shadow:skip` label). A `neutral` conclusion satisfies a
+ * required check without pretending the PR was reviewed.
+ */
+export async function postSkippedCheck(input: {
+  client: GitHubClient;
+  owner: string;
+  repo: string;
+  headSha: string;
+  reason: string;
+  log: Logger;
+  appId?: number;
+}): Promise<void> {
+  try {
+    const reporter = await CheckReporter.open(
+      input.client,
+      input.owner,
+      input.repo,
+      input.headSha,
+      input.log,
+      input.appId === undefined ? {} : { appId: input.appId },
+    );
+    await reporter.complete({
+      conclusion: "neutral",
+      title: "shadow: skipped",
+      summary: `Review skipped: ${input.reason}`,
+      annotations: [],
+    });
+  } catch (error) {
+    input.log(`could not post skipped check: ${messageOf(error)}`);
   }
 }

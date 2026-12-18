@@ -1,5 +1,6 @@
 import {
   GitHubError,
+  type CheckRunApp,
   type CheckRunInfo,
   type CommitStatusState,
   type CreateCheckRunInput,
@@ -29,6 +30,8 @@ export interface FakeGitHubOptions {
   commentFailures?: readonly string[];
   /** Throw 403 from check-run creation, as a token without checks:write does. */
   checksUnavailable?: boolean;
+  /** App that owns check runs this fake creates; foreign-owned runs reject PATCH. */
+  app?: CheckRunApp;
   fileExists?: (path: string, ref: string) => boolean;
 }
 
@@ -43,6 +46,7 @@ export class FakeGitHub implements GitHubClient {
   private readonly partialCount: number;
   private readonly commentFailures: Set<string>;
   private readonly checksUnavailable: boolean;
+  private readonly app: CheckRunApp | undefined;
   private readonly fileExistsPredicate: (path: string, ref: string) => boolean;
 
   issueComments: IssueComment[];
@@ -68,6 +72,7 @@ export class FakeGitHub implements GitHubClient {
     this.partialCount = options.partialCount ?? 1;
     this.commentFailures = new Set(options.commentFailures ?? []);
     this.checksUnavailable = options.checksUnavailable ?? false;
+    this.app = options.app;
     this.fileExistsPredicate = options.fileExists ?? (() => true);
   }
 
@@ -206,6 +211,7 @@ export class FakeGitHub implements GitHubClient {
       status: input.status,
       conclusion: input.conclusion ?? null,
       headSha: input.headSha,
+      app: this.app ?? null,
     };
     this.checkRuns.push(run);
     return { ...run };
@@ -217,12 +223,20 @@ export class FakeGitHub implements GitHubClient {
     id: number,
     input: UpdateCheckRunInput,
   ): Promise<CheckRunInfo> {
-    this.checkRunUpdates.push({ id, input });
     const index = this.checkRuns.findIndex((run) => run.id === id);
     const current = this.checkRuns[index];
     if (index < 0 || current === undefined) {
       throw new GitHubError({ status: 404, method: "PATCH", path: "check-runs", body: "missing" });
     }
+    if (this.app !== undefined && current.app && current.app.id !== this.app.id) {
+      throw new GitHubError({
+        status: 403,
+        method: "PATCH",
+        path: "check-runs",
+        body: "Only the GitHub App that created this check run can modify it",
+      });
+    }
+    this.checkRunUpdates.push({ id, input });
     const updated: CheckRunInfo = {
       ...current,
       status: input.status ?? current.status,

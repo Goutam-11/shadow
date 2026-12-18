@@ -60,7 +60,7 @@ name: shadow
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created]
 
@@ -87,6 +87,8 @@ Three details that decide whether it works:
   post comments or create the check.
 - **Both triggers are required** for the full feature set: `pull_request` for
   the automatic review, `issue_comment` for `@shadow review|describe|ask`.
+  The `pull_request` trigger includes `ready_for_review`, so marking a draft
+  ready starts a review automatically.
 - **Pin a ref.** `@v1` is the moving major tag: it currently resolves to
   `v1.0.1` and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
   advertise. The call resolves your ref to a commit per run: the workflow
@@ -224,6 +226,40 @@ is in the job log, and `tsc` still runs from the pinned tool path though module
 resolution can fail. The walkthrough's tool notes then show any tool that could
 not run.
 
+### Skipping reviews and required checks
+
+shadow can be intentionally skipped in four ways, and every same-repo skip is
+visible instead of leaving a required check pending:
+
+- **Draft PR** — with `review.skipDrafts: true` (the default), opening or
+  synchronising a draft posts a completed **neutral** `shadow` check titled
+  `shadow: skipped` and no walkthrough. Marking the draft ready fires
+  `ready_for_review`; the review runs and updates that same check run. Set
+  `review.skipDrafts: false` to review drafts as they are pushed.
+- **Label** — create the label once with
+  `gh label create shadow:skip --repo <owner>/<repo>` (the CLI also prints this
+  after `shadow init`). It skips both automatic `pull_request` reviews and all
+  `@shadow review|describe|ask` commands. Remove the label and push, or post
+  `@shadow review`, to run again.
+- **Marker** — `[skip shadow]` anywhere in the PR title or body has the same
+  automatic-review effect as the label.
+- **Everything skipped by the diff filter** — a PR with no reviewable files
+  already posts a successful `shadow: nothing reviewable` check and no comment.
+
+For draft/label/marker skips, the neutral check conclusion (or a `success`
+commit status when `checks: write` is unavailable) satisfies a required
+`shadow` status check: GitHub treats `success`, `skipped`, and `neutral` as
+passing ([required status checks](https://docs.github.com/articles/types-of-required-status-checks)).
+The summary names the skip reason, so the bypass is visible in the Checks tab.
+The `shadow:skip` label also silences commands without posting a comment or
+editing the PR body; a skipped `@shadow review` posts or updates the neutral
+`shadow: skipped` check.
+
+**Fork PRs are the exception.** The guard stops them before shadow runs, so no
+`shadow` check is posted. If `shadow` is a required check on a protected branch,
+a fork PR will wait for an administrator to bypass or satisfy that check; shadow
+keeps the fork guard rather than running untrusted PR code.
+
 ## 4. What a run looks like
 
 ```mermaid
@@ -231,8 +267,8 @@ sequenceDiagram
   participant GH as GitHub PR
   participant W as review.yml (your repo)
   participant S as shadow source
-  GH->>W: pull_request opened/synchronize
-  W->>W: guard: fork PR? draft? [skip shadow]?
+  GH->>W: pull_request opened/synchronize/ready_for_review
+  W->>W: guard: fork PR? draft? skip marker/label?
   W->>S: checkout shadow at job.workflow_sha (the ref you pinned)
   W->>W: git diff, tools (tsc/eslint/ruff/semgrep/gitleaks/osv)
   W->>S: prompt (diff + tool evidence + optional repo context)
@@ -243,6 +279,10 @@ sequenceDiagram
 
 - The check is named `shadow` and fails **only** on a `blocker`. A failed
   review is never silent: a failure comment is posted and the check fails.
+- An intentional same-repo skip (draft with `skipDrafts`, `[skip shadow]`, or
+  `shadow:skip`) posts `shadow: skipped` with conclusion `neutral` and no
+  walkthrough. See "Skipping reviews and required checks" above for required
+  checks and the fork exception.
 - Inline comments are capped at `budget.maxInlineComments` (default 5); the rest
   stay in the collapsed walkthrough but still annotate the check.
 - Re-reviews after a push are delta-only: the same comment is edited. A prior
@@ -257,7 +297,9 @@ sequenceDiagram
 - **Fork PRs are not reviewed.** The guard job refuses a PR whose head
   repository is not the base repository. That is deliberate (D6): the workflow
   executes the PR's own code for lint and tests, so only same-repo PRs are in
-  the trust boundary.
+  the trust boundary. The guard runs before `shadow`, so fork PRs do not get a
+  `shadow` check; a branch protection rule requiring `shadow` needs an admin
+  bypass for fork contributions.
 - **The caller's permissions block is the ceiling** — see step 2.
 - **Allowance:** `budget.maxRequestsPerHour: 40` is the documented default and
   the guard is still phase-5 work, so today the operator watches the allowance. A
