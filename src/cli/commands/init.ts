@@ -4,11 +4,11 @@
  * calls GitHub and never needs a token.
  */
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseInitArgs } from "../args.ts";
 import { INIT_HELP } from "../help.ts";
-import { hasHelp } from "../helpers.ts";
+import { errorMessage, hasHelp } from "../helpers.ts";
 import { INIT_REVIEW_TEMPLATE, INIT_WORKFLOW_TEMPLATE } from "../templates.ts";
 import type { CliOptions, CliResult } from "../types.ts";
 
@@ -54,6 +54,13 @@ export function runInit(args: readonly string[], options: CliOptions): CliResult
   const existing = files
     .map((file) => file.path)
     .filter((path) => existsSync(join(cwd, path)));
+  const nonFiles = existing.filter((path) => {
+    try {
+      return !statSync(join(cwd, path)).isFile();
+    } catch {
+      return false;
+    }
+  });
   if (!parsedArgs.dryRun && existing.length > 0 && !parsedArgs.force) {
     return {
       code: 2,
@@ -81,10 +88,57 @@ export function runInit(args: readonly string[], options: CliOptions): CliResult
     return { code: 0, out: lines.join("\n") };
   }
 
-  for (const file of files) {
-    const absolute = join(cwd, file.path);
-    mkdirSync(dirname(absolute), { recursive: true });
-    writeFileSync(absolute, file.content, "utf8");
+  if (nonFiles.length > 0) {
+    return {
+      code: 2,
+      out: [
+        "cannot overwrite target(s) that are not regular files:",
+        ...nonFiles.map((path) => `  - ${path}`),
+        "",
+        "Remove the directory or other non-file target, then re-run.",
+      ].join("\n"),
+    };
+  }
+
+  const backups = new Map<string, Buffer | null>();
+  try {
+    for (const file of files) {
+      const absolute = join(cwd, file.path);
+      backups.set(
+        file.path,
+        existsSync(absolute) ? readFileSync(absolute) : null,
+      );
+    }
+  } catch (error) {
+    return {
+      code: 2,
+      out: `could not read existing init target(s): ${errorMessage(error)}\n\nNo files were changed.`,
+    };
+  }
+
+  const written: PlannedFile[] = [];
+  try {
+    for (const file of files) {
+      const absolute = join(cwd, file.path);
+      mkdirSync(dirname(absolute), { recursive: true });
+      writeFileSync(absolute, file.content, "utf8");
+      written.push(file);
+    }
+  } catch (error) {
+    for (const file of written.reverse()) {
+      const absolute = join(cwd, file.path);
+      const backup = backups.get(file.path);
+      try {
+        if (backup === null || backup === undefined) rmSync(absolute, { force: true });
+        else writeFileSync(absolute, backup);
+      } catch {
+        // Best-effort restore; the original error is still reported.
+      }
+    }
+    return {
+      code: 2,
+      out: `could not write init files: ${errorMessage(error)}\n\nNo files were changed.`,
+    };
   }
 
   return {

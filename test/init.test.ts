@@ -173,6 +173,31 @@ describe("shadow init", () => {
     );
   });
 
+  test("rolls back earlier files when a later target cannot be written", async () => {
+    const { cwd, home } = scratch();
+    writeFileSync(join(cwd, ".review.yml"), "# sentinel\n");
+    writeFileSync(join(cwd, ".github"), "not a directory\n");
+
+    const result = await run(["init", "--force"], { cwd, home });
+
+    expect(result.code).toBe(2);
+    expect(result.out).toContain("could not write init files");
+    expect(readFileSync(join(cwd, ".review.yml"), "utf8")).toBe("# sentinel\n");
+    expect(readFileSync(join(cwd, ".github"), "utf8")).toBe("not a directory\n");
+    expect(existsSync(join(cwd, ".github", "workflows", "shadow.yml"))).toBe(false);
+  });
+
+  test("refuses a target that is a directory even with --force", async () => {
+    const { cwd, home } = scratch();
+    mkdirSync(join(cwd, ".review.yml"));
+
+    const result = await run(["init", "--force"], { cwd, home });
+
+    expect(result.code).toBe(2);
+    expect(result.out).toContain("cannot overwrite target(s) that are not regular files");
+    expect(existsSync(join(cwd, ".github", "workflows", "shadow.yml"))).toBe(false);
+  });
+
   test("rejects unknown flags, positional arguments, and supports --help", async () => {
     const { cwd, home } = scratch();
     expect((await run(["init", "--wat"], { cwd, home })).code).toBe(2);
