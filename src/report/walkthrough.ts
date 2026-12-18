@@ -4,7 +4,7 @@ import {
   neutraliseMentions,
   neutraliseReportMentions,
 } from "./mentions.ts";
-import { assessmentLines, severityHeading, shortSha } from "./text.ts";
+import { assessmentLines, escapeTableCell, severityHeading, shortSha } from "./text.ts";
 import type { ReviewReport, WalkthroughDelta, WalkthroughExtras } from "./types.ts";
 
 /** Keep a noisy tool run from pushing the walkthrough past GitHub's 65,536-char limit. */
@@ -66,7 +66,9 @@ export function renderWalkthrough(reportInput: ReviewReport, extrasInput: Walkth
       "| --- | --- | --- |",
     );
     for (const file of report.walkthrough.files) {
-      lines.push(`| \`${file.path}\` | ${escapeCell(file.purpose)} | ${file.risk} |`);
+      lines.push(
+        `| \`${escapeTableCell(file.path)}\` | ${escapeTableCell(file.purpose)} | ${escapeTableCell(file.risk)} |`,
+      );
     }
     lines.push("", "```mermaid", report.walkthrough.diagram, "```", "");
     if (report.diff.filesSkipped.length > 0) {
@@ -108,7 +110,7 @@ export function renderWalkthrough(reportInput: ReviewReport, extrasInput: Walkth
       "| --- | --- | --- | --- |",
       ...shown.map(
         (finding) =>
-          `| ${finding.severity} | \`${finding.path}:${finding.line}\` | ${escapeCell(finding.title)} | ${escapeCell(clip(finding.body.replace(/\s+/g, " ").trim(), 180))} |`,
+          `| ${finding.severity} | \`${escapeTableCell(finding.path)}:${finding.line}\` | ${escapeTableCell(finding.title)} | ${escapeTableCell(clip(finding.body.replace(/\s+/g, " ").trim(), 180))} |`,
       ),
       ...(omitted > 0
         ? [
@@ -173,17 +175,6 @@ function deltaLine(delta: WalkthroughDelta): string {
 /** `1.2k` for thousands, so the header line stays short. */
 function formatTokens(value: number): string {
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
-}
-
-/** A markdown table cell cannot contain pipes, newlines or raw HTML. */
-function escapeCell(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/`/g, "&#96;")
-    .replace(/\|/g, "\\|")
-    .replace(/\n/g, " ");
 }
 
 function clip(value: string, max: number): string {

@@ -3,6 +3,7 @@ import type { ToolContext } from "./context.ts";
 import {
   TOOL_PINS,
   cleanTitle,
+  firstLine,
   isEnabled,
   isMissing,
   makeFinding,
@@ -11,7 +12,7 @@ import {
 } from "./shared.ts";
 
 export function runMypy(ctx: ToolContext): void {
-  const { cwd, config, paths, timeoutMs, hasPyproject, pythonFiles, runCommand, pinnedFailure, accept, record, skip, fail } = ctx;
+  const { cwd, config, paths, timeoutMs, hasPyproject, pythonFiles, inDiff, runCommand, pinnedFailure, accept, record, skip, fail } = ctx;
 
   if (pythonFiles.length === 0) {
     skip("mypy", "no Python files changed");
@@ -45,14 +46,25 @@ export function runMypy(ctx: ToolContext): void {
     fail("mypy", `timed out after ${Math.round(timeoutMs / 1000)}s`);
     return;
   }
+  if (result.status === 0) {
+    record({ name: "mypy", status: "ok", detail: "clean", findings: 0 });
+    return;
+  }
 
   let count = 0;
+  let parsed = 0;
+  let outside = 0;
   for (const line of `${result.stdout}\n${result.stderr}`.split("\n")) {
     const match = /^(.+?):(\d+):(\d+):\s+(error|warning|note):\s+(.+)$/.exec(line);
     if (match === null || match[4] === "note") continue;
     const path = repoPath(cwd, match[1] ?? "");
     if (path === undefined) continue;
     const lineNumber = Number(match[2]);
+    parsed += 1;
+    if (!inDiff(path, lineNumber)) {
+      outside += 1;
+      continue;
+    }
     const raw = match[5] ?? "mypy diagnostic";
     const codeMatch = /\s+\[([a-z0-9-]+)\]$/.exec(raw);
     const rule = `mypy/${codeMatch?.[1] ?? "error"}`;
@@ -67,5 +79,15 @@ export function runMypy(ctx: ToolContext): void {
       count += 1;
     }
   }
-  record({ name: "mypy", status: "ok", detail: `${count} finding(s)`, findings: count });
+  if (result.status !== 1 || parsed === 0) {
+    fail("mypy", firstLine(result.stderr || result.stdout));
+    return;
+  }
+  const detail =
+    count > 0
+      ? `${count} finding(s)`
+      : outside > 0
+        ? `0 finding(s) in diff; ${outside} diagnostic(s) outside changed lines`
+        : "0 finding(s) in diff";
+  record({ name: "mypy", status: "ok", detail, findings: count });
 }

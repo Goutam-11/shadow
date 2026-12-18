@@ -19,6 +19,8 @@ export interface ToolContext {
   readonly hasPyproject: boolean;
   readonly tsFiles: readonly DiffFile[];
   readonly pythonFiles: readonly DiffFile[];
+  /** True when `path:line` lies inside a reviewed changed range. */
+  inDiff(path: string, line: number): boolean;
   runCommand(command: string, args: readonly string[], timeout?: number): ExecResult;
   pinnedFailure(name: ToolName, command: string): string | undefined;
   accept(finding: Finding): boolean;

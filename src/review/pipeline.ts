@@ -23,6 +23,7 @@ import { buildReport, dedupe, testsRanFor, walkthroughFilesFor } from "./build.t
 import { dismissedBy, resolveDismissals } from "./feedback.ts";
 import { diagramFor } from "./mermaid.ts";
 import { filterFindings, parseModelReview } from "./parse.ts";
+import { applyPathInstructions } from "./paths.ts";
 import type { ToolOutcome } from "../tools.ts";
 import type {
   ChangedFileRanges,
@@ -212,18 +213,27 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     ignore: options.config.review.ignore,
     allowEnv: options.config.review.allowEnv,
   });
+  const pathPolicy = applyPathInstructions(
+    options.config.review.instructions,
+    options.config.review.paths,
+    diff.files.map((file) => file.path),
+  );
+  const pathInstructionRisks = pathPolicy.unmatched.map(
+    (glob) => `path instructions for "${glob}" matched no changed files`,
+  );
 
   const tools = runTools({
     cwd: options.cwd,
     files: diff.files,
     config: options.config,
     ...(options.toolPaths === undefined ? {} : { paths: options.toolPaths }),
+    ...(options.suppress === undefined ? {} : { suppress: options.suppress }),
   });
 
   // Redact gitleaks-matched lines before anything consumes the diff text.
   // Use the raw findings so suppressing a finding (`--suppress`, rules off)
   // cannot re-expose the secret value; the findings themselves stay intact.
-  diff.files = redactSecretLines(diff.files, tools.findings);
+  diff.files = redactSecretLines(diff.files, tools.rawFindings);
 
   const suppressed = new Set(options.suppress ?? []);
   const toolFindings = filterFindings(tools.findings, options.config, suppressed);
@@ -254,7 +264,12 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
       oneLine: withCarriedOneLine(baseLine, carried),
       walkthroughFiles: [],
       diagram: diagramFor([], findings, diff.skipped.length),
-      risks: [...policyRisks, ...tools.notes, ...carriedRiskNotes(carried)],
+      risks: [
+        ...policyRisks,
+        ...pathInstructionRisks,
+        ...tools.notes,
+        ...carriedRiskNotes(carried),
+      ],
       testsRan,
       ...(options.target === undefined ? {} : { pr: options.target }),
     });
@@ -294,9 +309,9 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
           latencyMs: context.latencyMs,
         };
 
-  // `maxInlineComments` caps inline posting, not what the model may report: the
-  // remainder belongs in the walkthrough (PLAN §6 noise cap).
-  const findingCap = Math.max(MODEL_FINDING_CAP, options.config.budget.maxInlineComments);
+  // The model may report at most MODEL_FINDING_CAP findings; budget.maxInlineComments
+  // only caps inline publishing (clamped to MAX_INLINE_COMMENTS in publishReview).
+  const findingCap = MODEL_FINDING_CAP;
   const promptPack = buildUserPromptPack({
     files: diff.files,
     skipped: diff.skipped,
@@ -304,7 +319,7 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     toolFindings,
     toolNotes: tools.notes,
     ...(tools.tests === undefined ? {} : { tests: tools.tests }),
-    instructions: options.config.review.instructions,
+    instructions: pathPolicy.instructions,
     maxFindings: findingCap,
     dismissals: dismissals.active,
     ...(options.priorFindings === undefined ? {} : { priorFindings: options.priorFindings }),
@@ -371,7 +386,13 @@ export async function reviewLocal(options: ReviewLocalOptions): Promise<ReviewLo
     }
   }
 
-  const risks = [...policyRisks, ...promptRisks, ...parsed.walkthrough.risks, ...tools.notes];
+  const risks = [
+    ...policyRisks,
+    ...pathInstructionRisks,
+    ...promptRisks,
+    ...parsed.walkthrough.risks,
+    ...tools.notes,
+  ];
   if (verification !== undefined) {
     risks.push(
       `verifier: ${verification.candidates} candidate(s) checked — ${verification.confirmed} confirmed, ` +

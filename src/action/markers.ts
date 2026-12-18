@@ -15,6 +15,9 @@ export function parsePriorFindings(comments: readonly ReviewComment[]): PriorFin
     const id = parseFindingMarker(comment.body);
     if (id === undefined) continue;
     const header = parseInlineHeader(comment.body);
+    // Re-seeing an id moves it to the newest end, so the bounded slice below
+    // keeps the newest findings rather than the oldest.
+    byId.delete(id);
     byId.set(id, {
       id,
       path: comment.path,
@@ -25,7 +28,8 @@ export function parsePriorFindings(comments: readonly ReviewComment[]): PriorFin
       ...(header?.category === undefined ? {} : { category: header.category }),
     });
   }
-  return [...byId.values()].slice(0, 20);
+  const prior = [...byId.values()];
+  return prior.slice(Math.max(0, prior.length - 20));
 }
 
 export function parseReviewMarker(body: string): string | undefined {

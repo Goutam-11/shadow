@@ -71,7 +71,8 @@ export type SkipReason =
   | "binary"
   | "ignored"
   | "env"
-  | "prompt_budget";
+  | "prompt_budget"
+  | "outside";
 
 export interface ReviewReport {
   version: 1;

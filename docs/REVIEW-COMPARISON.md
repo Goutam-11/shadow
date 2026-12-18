@@ -347,10 +347,12 @@ skeleton", not "the same muscle".
 
 ### 4.2 Partial rows
 
-- **Security depth (shadow partial, CodeRabbit strong)**: two scanners and four Semgrep rules vs
-  50+ tools including SCA, IaC and secret scanners. shadow's four rules cover `eval`,
-  `new Function`, `shell: true` and dynamic exec; they do not cover injection sinks, path
-  traversal, SSRF, deserialization, or dependency CVEs.
+- **Security depth (shadow partial, CodeRabbit strong)**: two scanners and fifteen local Semgrep
+  rules vs 50+ tools including SCA, IaC and secret scanners. shadow's fifteen rules cover `eval`,
+  `new Function`, shell interpolation via `exec`/`execSync`/`spawn`, SQL and path injection,
+  `dangerouslySetInnerHTML`, unsafe deserialization, disabled TLS verification, hardcoded
+  credentials, and `osv-scanner` CVEs; they do not cover data-flow (taint across files), SSRF,
+  IaC, or SBOM.
 - **Chat (shadow partial)**: `@shadow ask` is one-shot; CodeRabbit and PR-Agent support
   thread-level follow-ups. For a solo maintainer this may be enough; for "explain this inline
   finding" it is not.
@@ -539,16 +541,17 @@ runner with the repo's own code, which is already the trust model (D6).
 
 ### P4 — Security breadth
 
-**Why.** Four Semgrep rules and gitleaks are a start, not a security review. The cheapest
-high-value additions are dependency CVEs and a handful of injection sinks.
+**Why.** Fifteen local Semgrep rules and gitleaks are a start, not a security review. The
+cheapest high-value additions were dependency CVEs and a handful of injection sinks.
 
 **What.**
 - New `src/tools/osv.ts`: run a pinned `osv-scanner` over changed manifests/lockfiles, parse JSON,
   map to findings, and skip with a note when the binary or network is unavailable (the existing
   tool-runner pattern).
-- Expand `.semgrep.yml` from 4 to ~12–15 rules: `child_process.exec` with interpolation, SQL
-  string concatenation, `dangerouslySetInnerHTML`, path join with user input, `pickle.loads`,
-  `yaml.load` without SafeLoader, disabled TLS verification, hardcoded tokens.
+- `.semgrep.yml` now carries fifteen local rules: the four eval/shell rules plus `child_process.exec`
+  string concatenation, SQL string concatenation (JS/TS and Python), `dangerouslySetInnerHTML`,
+  path join with user input, `pickle.loads`, `yaml.load` without SafeLoader, disabled TLS
+  verification (JS/TS and Python), and hardcoded credentials (JS/TS and Python).
 - Keep the local-rules-only rule: no network registry in CI.
 
 **Expected impact.** Covers known-CVE and common-sink classes; still nowhere near 50+ tools and

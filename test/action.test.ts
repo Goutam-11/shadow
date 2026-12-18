@@ -691,7 +691,7 @@ describe("phase 3 — inline chunking and 422 recovery (issue #5)", () => {
     expect(walkthrough).toContain("A prose major");
   });
 
-  test("a repo asking for more than 20 inline comments is clamped to the hard cap", async () => {
+  test("the model finding cap stays 20 when maxInlineComments is raised", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);
     const pr = prFor(repo);
@@ -712,8 +712,8 @@ describe("phase 3 — inline chunking and 422 recovery (issue #5)", () => {
     expect(fake.reviewCalls[0]).toHaveLength(20);
     expect(fake.reviewComments).toHaveLength(20);
     const walkthrough = fake.issueComments[0]?.body ?? "";
-    expect(walkthrough).toContain("1 more finding (not posted inline)");
-    expect(walkthrough).toContain("Candidate 16");
+    expect(walkthrough).toContain("1 model finding(s) dropped");
+    expect(walkthrough).not.toContain("more finding (not posted inline)");
   });
 
   test("decideConclusion fails the check when every attempted inline comment failed", () => {
@@ -1336,6 +1336,10 @@ describe("phase 3 — delta re-review and force-push (issue #8, F2)", () => {
     );
     const prior = parsePriorFindings(comments);
     expect(prior).toHaveLength(20);
+    expect(prior.map((item) => item.id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `f${String(index + 10).padStart(7, "0")}`),
+    );
+    expect(prior.some((item) => item.id === "f0000000")).toBe(false);
 
     const prompt = buildUserPrompt({
       files: [],

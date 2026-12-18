@@ -101,7 +101,9 @@ export class ToolEvidenceCaps {
  */
 export function runTools(options: RunToolsOptions): ToolsResult {
   const { cwd, files, config, paths = {}, timeoutMs = 90_000, env } = options;
+  const suppressed = new Set(options.suppress ?? []);
   const budget = new ToolEvidenceCaps();
+  const rawFindings: Finding[] = [];
   const outcomes: ToolOutcome[] = [];
   const notes: string[] = [];
   let activeTool: ToolName = "tsc";
@@ -120,10 +122,16 @@ export function runTools(options: RunToolsOptions): ToolsResult {
    * overall (issue #47); the same rule/path/line/side from any tool is one
    * finding, preferring the higher-severity copy when they collapse.
    */
-  const accept = (finding: Finding): boolean => {
-    const file = files.find((candidate) => candidate.path === finding.path);
+  const inDiff = (path: string, line: number): boolean => {
+    const file = files.find((candidate) => candidate.path === path);
     if (file === undefined) return false;
-    if (!file.ranges.some((range) => finding.line >= range.start && finding.line <= range.end)) {
+    return file.ranges.some((range) => line >= range.start && line <= range.end);
+  };
+
+  const accept = (finding: Finding): boolean => {
+    if (!inDiff(finding.path, finding.line)) return false;
+    rawFindings.push(finding);
+    if (config.review.rules[finding.rule] === "off" || suppressed.has(finding.rule)) {
       return false;
     }
     return budget.accept(activeTool, finding);
@@ -164,6 +172,7 @@ export function runTools(options: RunToolsOptions): ToolsResult {
     hasPyproject,
     tsFiles,
     pythonFiles,
+    inDiff,
     runCommand,
     pinnedFailure: pinned,
     accept,
@@ -195,6 +204,7 @@ export function runTools(options: RunToolsOptions): ToolsResult {
 
   return {
     findings: budget.findings,
+    rawFindings,
     outcomes,
     notes,
     ...(tests === undefined ? {} : { tests }),

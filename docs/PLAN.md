@@ -66,7 +66,6 @@ Consequences that are not negotiable in the design: every heavy dependency must 
 
 ```
 shadow/
-├── action.yml                      composite action: setup-bun → run the binary
 ├── .github/workflows/
 │   ├── review.yml                  reusable workflow every repo calls
 │   └── ci.yml                      typecheck, unit tests, recorded-fixture tests
@@ -91,7 +90,6 @@ shadow/
 │   └── README.md                   layout, dependency direction and boundary rules
 ├── test/
 │   ├── fixtures/seeded-bug/        a repo with one ordering bug + one F401 + a lockfile
-│   ├── fixtures/clean/
 │   └── recorded/*.json             recorded model responses for deterministic CI
 ├── docs/PLAN.md
 ├── docs/GITHUB_APP.md
@@ -177,7 +175,7 @@ interface ReviewReport {
   } | null;
   diff: {
     filesReviewed: number;
-    filesSkipped: Array<{ path: string; reason: 'lockfile' | 'generated' | 'vendor' | 'binary' | 'ignored' | 'env' | 'prompt_budget' }>;
+    filesSkipped: Array<{ path: string; reason: 'lockfile' | 'generated' | 'vendor' | 'binary' | 'ignored' | 'env' | 'prompt_budget' | 'outside' }>;
     truncated: Array<{ path: string; keptLines: number; totalLines: number }>;
   };
   summary: {
@@ -338,6 +336,11 @@ read-only, skips lockfiles/generated/vendor/binary via the same classifier as th
 and never reads a path outside `cwd`. Each excerpt reaches the model inside an untrusted
 `<repo_context>` block with `path:start-end` headers; the report's optional `context`
 field records its size and latency.
+
+`review.paths` entries use the same repo-relative globs as `review.ignore`. When a glob
+matches a changed path its `instructions` are appended to the trusted
+`<repo_instructions>` block under `Path-specific instructions for <glob>:`; a glob that
+matches no changed path adds a walkthrough risk instead of being silently ignored.
 
 **Feedback (explicit dismissals).** `feedback:` is the only dismissal store
 (P5, #25). It is a policy list under D21, not hidden state: D11 still holds
