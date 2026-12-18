@@ -91,9 +91,10 @@ function renderToolFindings(
  *
  * The backstop is line-oriented. A credential split across source lines (for
  * example `"ghp_" + "<rest>"` or two adjacent string pieces) is intentionally
- * not joined or guessed. A closed PEM private-key block is the one multiline
- * shape tracked; an unmatched BEGIN is redacted without guessing at its body.
- * See test/redaction-backstop.test.ts.
+ * not joined or guessed. PEM private-key blocks redact their base64/header
+ * body until END; an unterminated block still redacts those body lines but
+ * stops before a non-PEM line so unrelated code is not hidden. See
+ * test/redaction-backstop.test.ts.
  */
 const BACKSTOP_PATTERNS: readonly { name: string; pattern: RegExp }[] = [
   { name: "github-token", pattern: /\bgh[pousr]_[A-Za-z0-9]{10,}\b/ },
@@ -105,6 +106,16 @@ const BACKSTOP_PATTERNS: readonly { name: string; pattern: RegExp }[] = [
 
 const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
+// Strict enough to avoid swallowing ordinary code after a malformed marker:
+// standard base64 body lines or the two common PEM headers (blank lines are
+// allowed because real PEM encoders sometimes wrap with them).
+const PRIVATE_KEY_BODY = /^[A-Za-z0-9+/]{32,}={0,2}$/;
+const PRIVATE_KEY_HEADER = /^(?:Proc-Type|DEK-Info):\s*.+$/;
+
+function isPrivateKeyBodyLine(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed === "" || PRIVATE_KEY_BODY.test(trimmed) || PRIVATE_KEY_HEADER.test(trimmed);
+}
 
 /**
  * Removed lines are historical: gitleaks scans the working tree, so a secret
@@ -174,19 +185,26 @@ function redactContentWithMappings(
     byLine.set(lineNumber, existing);
   }
 
-  // Closed PEM blocks only: redact BEGIN..END inclusively. An unmatched BEGIN
-  // is redacted as a single line so a malformed marker cannot hide code after
-  // it; this also keeps the scan deterministic without a state machine.
+  // PEM blocks: on BEGIN, extend through body lines until END, or stop before
+  // the first non-PEM line when the marker is malformed/unterminated. This
+  // redacts key material without hiding unrelated code after a stray BEGIN.
   const privateKeyLines = new Set<number>();
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
     if (!PRIVATE_KEY_BEGIN.test(line)) continue;
-    privateKeyLines.add(index);
-    if (PRIVATE_KEY_END.test(line)) continue;
-    let end = index + 1;
-    while (end < lines.length && !PRIVATE_KEY_END.test(lines[end] ?? "")) end += 1;
-    if (end >= lines.length) continue;
-    for (let blockLine = index + 1; blockLine <= end; blockLine += 1) {
+    let end = index;
+    if (!PRIVATE_KEY_END.test(line)) {
+      while (end + 1 < lines.length) {
+        const next = lines[end + 1] ?? "";
+        if (PRIVATE_KEY_END.test(next)) {
+          end += 1;
+          break;
+        }
+        if (!isPrivateKeyBodyLine(next)) break;
+        end += 1;
+      }
+    }
+    for (let blockLine = index; blockLine <= end; blockLine += 1) {
       privateKeyLines.add(blockLine);
     }
     index = end;
@@ -263,17 +281,19 @@ export function redactSecretLinesWithReport(
       for (let index = 0; index < removedLines.length; index += 1) {
         const entry = removedLines[index];
         if (entry === undefined || !PRIVATE_KEY_BEGIN.test(entry.text)) continue;
-        removedPrivateKeyLines.add(index);
-        if (PRIVATE_KEY_END.test(entry.text)) continue;
-        let end = index + 1;
-        while (
-          end < removedLines.length &&
-          !PRIVATE_KEY_END.test(removedLines[end]?.text ?? "")
-        ) {
-          end += 1;
+        let end = index;
+        if (!PRIVATE_KEY_END.test(entry.text)) {
+          while (end + 1 < removedLines.length) {
+            const next = removedLines[end + 1]?.text ?? "";
+            if (PRIVATE_KEY_END.test(next)) {
+              end += 1;
+              break;
+            }
+            if (!isPrivateKeyBodyLine(next)) break;
+            end += 1;
+          }
         }
-        if (end >= removedLines.length) continue;
-        for (let blockLine = index + 1; blockLine <= end; blockLine += 1) {
+        for (let blockLine = index; blockLine <= end; blockLine += 1) {
           removedPrivateKeyLines.add(blockLine);
         }
         index = end;
