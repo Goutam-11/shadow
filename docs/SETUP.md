@@ -1,7 +1,7 @@
 # Use shadow in another repository
 
 shadow is consumed from this repository; it is not published to npm. The
-latest release (`v1.0.1` today) publishes a Linux x64 `shadow-linux-x64`
+latest release (`v1.0.2` today) publishes a Linux x64 `shadow-linux-x64`
 binary for local use, and the GitHub surface is a reusable workflow. There are
 two install paths:
 
@@ -90,12 +90,12 @@ Three details that decide whether it works:
   The `pull_request` trigger includes `ready_for_review`, so marking a draft
   ready starts a review automatically.
 - **Pin a ref.** `@v1` is the moving major tag: it currently resolves to
-  `v1.0.1` and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
+  `v1.0.2` and is what `.github/workflows/review.yml` and `docs/GITHUB_APP.md`
   advertise. The call resolves your ref to a commit per run: the workflow
   checks out shadow with `job.workflow_repository` at `job.workflow_sha` and
   logs `resolved shadow source: Goutam-11/shadow@<sha>`. The caller's PR ref or
   default branch never selects shadow's source, so the source is the pinned
-  workflow's commit, not something in your repo. Pin `v1.0.1` or a commit SHA
+  workflow's commit, not something in your repo. Pin `v1.0.2` or a commit SHA
   if you want an exact, immutable ref; with `@v1`, a later tag move changes the
   source on the next run.
 
@@ -322,7 +322,7 @@ sequenceDiagram
 
 ### Install the release binary
 
-The v1.0.1 release publishes a Linux x64 binary named `shadow-linux-x64`. Other
+The v1.0.2 release publishes a Linux x64 binary named `shadow-linux-x64`. Other
 platforms can build from source below. Download it from the latest release,
 make it executable, and put it on `PATH`:
 
@@ -336,7 +336,7 @@ export PATH="$HOME/.local/bin:$PATH"
 shadow --version
 ```
 
-Pin `releases/download/v1.0.1/shadow-linux-x64` instead of `latest` if you want
+Pin `releases/download/v1.0.2/shadow-linux-x64` instead of `latest` if you want
 an exact binary. From the target repository you can then generate the setup
 files and run the CLI:
 
@@ -381,7 +381,7 @@ using them.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `workflow not found` | wrong ref, or the shadow repo is not public | use `@v1`, `@v1.0.1` or a SHA; the repo is `Goutam-11/shadow` (public) |
+| `workflow not found` | wrong ref, or the shadow repo is not public | use `@v1`, `@v1.0.2` or a SHA; the repo is `Goutam-11/shadow` (public) |
 | Review job runs but posts nothing | caller's `permissions` block missing or too narrow | move the block onto the calling job, as in step 2 |
 | `shadow could not review this PR: model …` + failed check | `OPENCODE_API_KEY` not set in the calling repo, or the model allowance is exhausted | `gh secret set OPENCODE_API_KEY`, or wait for the allowance window |
 | `osv: skipped — not installed` | the binary is absent; a local run has no install step | use `review.yml` in CI, or install the pinned `osv-scanner` 2.7.1 |

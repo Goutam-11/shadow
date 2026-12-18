@@ -30,7 +30,7 @@ const finding: Finding = {
 
 const report: ReviewReport = {
   version: 1,
-  tool: { name: "shadow", version: "1.0.1" },
+  tool: { name: "shadow", version: "1.0.2" },
   target: {
     mode: "local",
     headSha: "a".repeat(40),
