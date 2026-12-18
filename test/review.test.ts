@@ -54,6 +54,24 @@ function emptyFindingsClient(): ModelClient {
   return contentClient(emptyModelOutput);
 }
 
+function capturingClient(content = emptyModelOutput): { client: ModelClient; prompts: string[] } {
+  const prompts: string[] = [];
+  return {
+    prompts,
+    client: {
+      async complete(request) {
+        prompts.push(request.user);
+        return {
+          content,
+          usage: { inputTokens: 100, outputTokens: 10 },
+          model: "deepseek-v4.1-flash",
+          attempts: 1,
+        };
+      },
+    },
+  };
+}
+
 function modelOutputWith(findings: unknown[]): string {
   return JSON.stringify({
     summary: { oneLine: "Delta reviewed." },
@@ -377,6 +395,45 @@ describe("delta carry-forward and anchor evidence (issue #44)", () => {
 
       expect(review.report.findings.some((finding) => finding.id === prior.id)).toBe(false);
       expect(review.report.summary.counts.blocker).toBe(0);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+});
+
+describe("quick wins — issue #51", () => {
+  test("review.paths instructions join the trusted policy for matching paths and warn when unmatched", async () => {
+    const fixture = deltaFixture();
+    fixture.config.review.instructions = "Base policy: keep changes minimal.";
+    fixture.config.review.paths = {
+      "src/*.ts": { instructions: "TypeScript paths need a test." },
+      "docs/**": { instructions: "Unmatched docs policy must not leak." },
+    };
+    const captured = capturingClient();
+    try {
+      const review = await reviewLocal({
+        cwd: fixture.root,
+        config: fixture.config,
+        modelClient: captured.client,
+        format: "json",
+        toolPaths: {},
+      });
+
+      const prompt = captured.prompts[0] ?? "";
+      const start = prompt.indexOf("<repo_instructions>");
+      const end = prompt.indexOf("</repo_instructions>");
+      const policy = prompt.slice(start, end);
+      expect(policy).toContain("Base policy: keep changes minimal.");
+      expect(policy).toContain("Path-specific instructions for src/*.ts:");
+      expect(policy).toContain("TypeScript paths need a test.");
+      expect(policy).not.toContain("Unmatched docs policy must not leak.");
+      expect(prompt).not.toContain("Unmatched docs policy must not leak.");
+      expect(review.report.walkthrough.risks).toContain(
+        'path instructions for "docs/**" matched no changed files',
+      );
+      expect(
+        review.report.walkthrough.risks.some((risk) => risk.includes('"src/*.ts"')),
+      ).toBe(false);
     } finally {
       fixture.cleanup();
     }

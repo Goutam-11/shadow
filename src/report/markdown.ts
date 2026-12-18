@@ -1,4 +1,4 @@
-import { assessmentLines, severityHeading } from "./text.ts";
+import { assessmentLines, escapeTableCell, severityHeading } from "./text.ts";
 import { neutraliseReportMentions } from "./mentions.ts";
 import type { ReportFormat, ReviewReport } from "./types.ts";
 
@@ -29,7 +29,9 @@ function toMarkdown(report: ReviewReport): string {
   if (report.walkthrough.files.length > 0) {
     lines.push("| File | What it does | Risk |", "| --- | --- | --- |");
     for (const file of report.walkthrough.files) {
-      lines.push(`| \`${file.path}\` | ${file.purpose} | ${file.risk} |`);
+      lines.push(
+        `| \`${escapeTableCell(file.path)}\` | ${escapeTableCell(file.purpose)} | ${escapeTableCell(file.risk)} |`,
+      );
     }
     lines.push("");
   }

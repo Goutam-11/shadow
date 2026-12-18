@@ -15,7 +15,8 @@ export type SkipReason =
   | "binary"
   | "ignored"
   | "env"
-  | "prompt_budget";
+  | "prompt_budget"
+  | "outside";
 
 export interface ChangedRange {
   /** 1-based, inclusive, in the NEW file. */
@@ -186,10 +187,15 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
     const isUntracked = untracked.has(path);
     const stat = stats.get(path) ?? { additions: 0, deletions: 0, binary: false };
     let binary = stat.binary;
+    let untrackedBuffer: Buffer | undefined;
 
     if (isUntracked) {
-      const buffer = readFileSync(join(cwd, path));
-      if (buffer.includes(0)) binary = true;
+      untrackedBuffer = readContainedWorkingFile(cwd, path);
+      if (untrackedBuffer === undefined) {
+        skipped.push({ path, reason: "outside" });
+        continue;
+      }
+      if (untrackedBuffer.includes(0)) binary = true;
     }
 
     const reason = classify(path, binary, ignore, { tracked: !isUntracked, allowEnv });
@@ -205,7 +211,15 @@ export function readDiff(options: ReadDiffOptions): DiffResult {
     let additions = stat.additions;
 
     if (status !== "deleted") {
-      const buffer = readFileSync(join(cwd, path));
+      const buffer = isUntracked
+        ? untrackedBuffer
+        : staged
+          ? indexFile(cwd, path)
+          : readContainedWorkingFile(cwd, path);
+      if (buffer === undefined) {
+        skipped.push({ path, reason: "outside" });
+        continue;
+      }
       if (buffer.includes(0)) {
         skipped.push({ path, reason: "binary" });
         continue;
@@ -409,6 +423,40 @@ export function readRepoFile(
   path: string,
   options: ReadRepoFileOptions = {},
 ): RepoFile | undefined {
+  const contained = containedFilePath(cwd, path);
+  if (contained === undefined) return undefined;
+
+  const maxBytes = options.maxBytes ?? 256 * 1024;
+  let size: number;
+  try {
+    const stat = lstatSync(contained.realFile);
+    if (!stat.isFile()) return undefined;
+    size = stat.size;
+  } catch {
+    return undefined;
+  }
+  if (size > maxBytes) return undefined;
+
+  const buffer = readFileSync(contained.realFile);
+  const probe = buffer.subarray(0, 8_192);
+  if (probe.includes(0)) return undefined;
+
+  const content = buffer.toString("utf8");
+  return {
+    path: contained.relPath.split(sep).join("/"),
+    content,
+    lines: countLines(content),
+  };
+}
+
+/**
+ * Resolve a repo-relative path to a real file contained in `cwd`, refusing
+ * absolute/escaping paths and symlinks whose target leaves the repository.
+ */
+function containedFilePath(
+  cwd: string,
+  path: string,
+): { relPath: string; realFile: string } | undefined {
   if (path === "" || path.includes("\u0000") || isAbsolute(path)) return undefined;
   const resolved = resolve(cwd, path);
   const relPath = relative(cwd, resolved);
@@ -423,24 +471,30 @@ export function readRepoFile(
     return undefined;
   }
   if (realFile !== realRoot && !realFile.startsWith(`${realRoot}${sep}`)) return undefined;
+  return { relPath, realFile };
+}
 
-  const maxBytes = options.maxBytes ?? 256 * 1024;
-  let size: number;
+function readContainedWorkingFile(cwd: string, path: string): Buffer | undefined {
+  const contained = containedFilePath(cwd, path);
+  if (contained === undefined) return undefined;
   try {
-    const stat = lstatSync(realFile);
+    const stat = lstatSync(contained.realFile);
     if (!stat.isFile()) return undefined;
-    size = stat.size;
+    return readFileSync(contained.realFile);
   } catch {
     return undefined;
   }
-  if (size > maxBytes) return undefined;
+}
 
-  const buffer = readFileSync(realFile);
-  const probe = buffer.subarray(0, 8_192);
-  if (probe.includes(0)) return undefined;
-
-  const content = buffer.toString("utf8");
-  return { path: relPath.split(sep).join("/"), content, lines: countLines(content) };
+/** The staged (index) bytes of `path`, or `undefined` when absent from the index. */
+function indexFile(cwd: string, path: string): Buffer | undefined {
+  if (!isRepoRelativePath(path)) return undefined;
+  const result = spawnSync("git", ["show", `:${path}`], {
+    cwd,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error) throw new GitError(`git show :${path} failed: ${result.error.message}`);
+  return result.status === 0 ? result.stdout : undefined;
 }
 
 /**
@@ -480,6 +534,11 @@ export function skipReasonFor(
   });
 }
 
+/** Shared repo-relative glob matcher for ignore globs and review.paths. */
+export function matchesRepoGlob(path: string, pattern: string): boolean {
+  return matchesGlob(path, pattern);
+}
+
 /** The bytes of `path` at `commit`, or `undefined` when the path did not exist there. */
 function revisionFile(cwd: string, commit: string, path: string): Buffer | undefined {
   if (!isRepoRelativePath(path)) return undefined;
@@ -494,11 +553,10 @@ function revisionFile(cwd: string, commit: string, path: string): Buffer | undef
 /** The working-tree bytes of `path`, or `undefined` when it is absent or outside `cwd`. */
 function workingFile(cwd: string, path: string): Buffer | undefined {
   if (!isRepoRelativePath(path)) return undefined;
-  const root = resolve(cwd);
-  const absolute = resolve(root, path);
-  if (absolute !== root && !absolute.startsWith(`${root}${sep}`)) return undefined;
+  const contained = containedFilePath(cwd, path);
+  if (contained === undefined) return undefined;
   try {
-    return readFileSync(absolute);
+    return readFileSync(contained.realFile);
   } catch {
     return undefined;
   }

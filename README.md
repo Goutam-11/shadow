@@ -78,7 +78,7 @@ Not a product: one user, repos he owns. No dashboard, no multi-tenant GitHub App
 - `docs/SETUP.md` — how another repository calls the reusable workflow, the `permissions` ceiling, `.review.yml`, and local CLI use.
 - `docs/REVIEW-COMPARISON.md` — capability comparison with CodeRabbit, PR-Agent and adjacent tools, plus a prioritised gap roadmap.
 - `biome.json` — Biome linter preset (formatter off) so the review actually runs Biome on changed TS/JS files.
-- `.semgrep.yml` — offline local Semgrep rules (eval, `new Function`, `shell: true`, dynamic exec); network rules stay off.
+- `.semgrep.yml` — fifteen offline local Semgrep rules (eval/shell exec, injection sinks, unsafe deserialization, TLS verification, hardcoded credentials); network rules stay off.
 - `assets/shadow-mark.svg` — the hooded watcher mark used in the README and the brand sheet; `shadow-mark.png` is its 512 px App avatar.
 - `assets/shadow-icon.svg` — the 16 px eye used in the walkthrough header and the check.
 - `opendesign/mockups/shadow-logo/` — the light/dark brand sheet, the size test and the usage notes.

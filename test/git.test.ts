@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -123,12 +123,34 @@ describe("readDiff", () => {
 
     write(root, "a.ts", "export const a = 2;\n");
     git(root, ["add", "a.ts"]);
+    // A dirty working tree must not replace the staged index content.
+    write(root, "a.ts", "export const a = 999;\n");
     write(root, "b.ts", "export const b = 2;\n");
     write(root, "c.ts", "export const c = 1;\n");
 
     const diff = readDiff({ cwd: root, baseRef: "origin/main", staged: true });
 
     expect(diff.files.map((file) => file.path)).toEqual(["a.ts"]);
+    expect(diff.files[0]?.content).toBe("export const a = 2;\n");
+  });
+
+  test("skips untracked symlinks that escape the repository", () => {
+    const root = makeRepo();
+    write(root, "a.ts", "export const a = 1;\n");
+    commitAll(root);
+    const outsideDir = mkdtempSync(join(tmpdir(), "shadow-outside-"));
+    roots.push(outsideDir);
+    const outside = join(outsideDir, "secret.ts");
+    writeFileSync(outside, 'export const secret = "OUTSIDE";\n');
+    mkdirSync(join(root, "src"), { recursive: true });
+    symlinkSync(outside, join(root, "src", "escape.ts"));
+    write(root, "src/inside.ts", "export const inside = 1;\n");
+
+    const diff = readDiff({ cwd: root, baseRef: "origin/main" });
+
+    expect(diff.files.map((file) => file.path)).toEqual(["src/inside.ts"]);
+    expect(diff.files.some((file) => file.content.includes("OUTSIDE"))).toBe(false);
+    expect(diff.skipped).toContainEqual({ path: "src/escape.ts", reason: "outside" });
   });
 
   test("skips .env files with reason env unless tracked and explicitly allowed", () => {

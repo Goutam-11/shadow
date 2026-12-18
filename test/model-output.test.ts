@@ -141,6 +141,19 @@ describe("model output validation", () => {
     expect(parsed.findings[0]?.suggestion).toBeUndefined();
   });
 
+  test("drops a suggestion replacement containing a code fence, keeping the finding", () => {
+    const raw = JSON.parse(body()) as Record<string, unknown>;
+    const findings = raw.findings as Array<Record<string, unknown>>;
+    const suggestion = at(findings, 0).suggestion as Record<string, unknown>;
+    suggestion.replacement = "```ts\nwrite();\nread();\n```";
+
+    const parsed = parseModelReview(JSON.stringify(raw), [file], 20);
+
+    expect(parsed.findings).toHaveLength(1);
+    expect(parsed.findings[0]?.suggestion).toBeUndefined();
+    expect(parsed.suggestionsDropped).toBe(1);
+  });
+
   test("filters walkthrough files that were not reviewed", () => {
     const raw = JSON.parse(body()) as Record<string, unknown>;
     const walkthrough = raw.walkthrough as Record<string, unknown>;

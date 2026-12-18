@@ -200,6 +200,7 @@ function parseSuggestion(
 export function reindentReplacement(replacement: string, anchorLine: string): string | undefined {
   if (replacement === "") return "";
   if (replacement.includes("\u0000")) return undefined;
+  if (replacement.includes("```")) return undefined;
 
   const lines = replacement.replace(/\r\n/g, "\n").split("\n");
   if (lines.length > MAX_SUGGESTION_LINES) return undefined;

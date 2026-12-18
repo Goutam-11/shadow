@@ -55,6 +55,11 @@ export interface TestEvidence {
 
 export interface ToolsResult {
   findings: Finding[];
+  /**
+   * Accepted findings before `review.rules` / `--suppress` filtering, kept so
+   * secret redaction cannot be disabled by suppressing the gitleaks rule.
+   */
+  rawFindings: Finding[];
   outcomes: ToolOutcome[];
   notes: string[];
   /** The executed test command, when one ran; absent when skipped or disabled. */
@@ -66,6 +71,8 @@ export interface RunToolsOptions {
   files: readonly DiffFile[];
   config: ShadowConfig;
   paths?: ToolPaths;
+  /** Rule ids suppressed for this run (`--suppress`). */
+  suppress?: readonly string[];
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
 }

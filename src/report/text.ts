@@ -25,3 +25,14 @@ export function assessmentLines(assessment: readonly string[] | undefined): stri
 export function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
+
+/** A markdown table cell cannot contain pipes, newlines or raw HTML. */
+export function escapeTableCell(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/`/g, "&#96;")
+    .replace(/\|/g, "\\|")
+    .replace(/\n/g, " ");
+}

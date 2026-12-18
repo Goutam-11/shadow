@@ -201,6 +201,26 @@ describe("serialisers", () => {
     expect(markdown).toContain("- **Security:** none");
     expect(markdown.match(/```mermaid/g)?.length).toBe(1);
   });
+
+  test("markdown table cells escape pipes, backticks, HTML and newlines", () => {
+    const odd: ReviewReport = {
+      ...report,
+      walkthrough: {
+        ...report.walkthrough,
+        files: [
+          {
+            path: "src/a`b|c.ts",
+            purpose: "Uses a | b and `x`\nplus <tag> & more",
+            risk: "medium",
+          },
+        ],
+      },
+    };
+    const markdown = serialiseReport(odd, "md");
+
+    expect(markdown).toContain("`src/a&#96;b\\|c.ts`");
+    expect(markdown).toContain("Uses a \\| b and &#96;x&#96; plus &lt;tag&gt; &amp; more");
+  });
 });
 
 describe("walkthrough rendering", () => {

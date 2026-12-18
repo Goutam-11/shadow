@@ -11,7 +11,7 @@ import {
 } from "./shared.ts";
 
 export function runTsc(ctx: ToolContext): void {
-  const { cwd, paths, timeoutMs, hasPackage, tsFiles, runCommand, pinnedFailure, accept, record, skip, fail } = ctx;
+  const { cwd, paths, timeoutMs, hasPackage, tsFiles, inDiff, runCommand, pinnedFailure, accept, record, skip, fail } = ctx;
 
   if (!hasPackage) {
     skip("tsc", "no package.json");
@@ -47,6 +47,8 @@ export function runTsc(ctx: ToolContext): void {
   }
 
   let count = 0;
+  let parsed = 0;
+  let outside = 0;
   for (const line of `${result.stdout}\n${result.stderr}`.split("\n")) {
     const match =
       /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/.exec(line) ??
@@ -55,6 +57,11 @@ export function runTsc(ctx: ToolContext): void {
     const path = repoPath(cwd, match[1] ?? "");
     if (path === undefined) continue;
     const lineNumber = Number(match[2]);
+    parsed += 1;
+    if (!inDiff(path, lineNumber)) {
+      outside += 1;
+      continue;
+    }
     const severity: Severity = match[4] === "error" ? "major" : "minor";
     const rule = `tsc/${match[5] ?? "TS0000"}`;
     const title = cleanTitle(match[6] ?? "TypeScript diagnostic");
@@ -62,10 +69,25 @@ export function runTsc(ctx: ToolContext): void {
       count += 1;
     }
   }
+  if (parsed === 0) {
+    record({
+      name: "tsc",
+      status: "failed",
+      detail: firstLine(result.stderr || result.stdout),
+      findings: 0,
+    });
+    return;
+  }
+  const detail =
+    count > 0
+      ? `${count} diagnostic(s)`
+      : outside > 0
+        ? `0 finding(s) in diff; ${outside} diagnostic(s) outside changed lines`
+        : "0 finding(s) in diff";
   record({
     name: "tsc",
-    status: count > 0 ? "ok" : "failed",
-    detail: count > 0 ? `${count} diagnostic(s)` : firstLine(result.stderr || result.stdout),
+    status: "ok",
+    detail,
     findings: count,
   });
 }
