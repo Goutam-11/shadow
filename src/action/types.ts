@@ -11,6 +11,8 @@ export interface ActionInput {
   config: ShadowConfig;
   /** Walkthrough note when the PR's own `.review.yml` differs from base policy. */
   policyNote?: string;
+  /** App id of the token that owns new check runs, when known. */
+  checkAppId?: number;
   client: GitHubClient;
   modelClient: ModelClient;
   log?: Logger;

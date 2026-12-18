@@ -25,11 +25,17 @@ the repos it reviews. The "multi-tenant GitHub App" non-goal still holds.
    `GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}`. With
    the secrets absent the empty output falls through to `github.token` and the
    review still runs, authored by `github-actions[bot]`.
+   When the App token was minted, it also gets
+   `SHADOW_CHECK_APP_ID` (the numeric `SHADOW_APP_ID`); `CheckReporter` uses it
+   to skip `shadow` check runs owned by another App and, if a PATCH still
+   returns `403`, leaves that run untouched and creates a fresh App-owned run.
 
 The `guard` job stays on `github.token`: the App token is for writes, not for
 deciding whether a PR is reviewable. The App's own permissions govern the
 installation token; the workflow `permissions` block is kept for the fallback
-path.
+path. The guard also rejects commenters outside `OWNER`/`MEMBER`/`COLLABORATOR`
+before the `review` job starts, so unauthorised `@shadow` commands do not
+consume a review runner.
 
 ## One-time setup (browser + two secrets)
 
@@ -117,14 +123,23 @@ The check-run **name** stays `shadow` (the tool); the **App** that owns it is
 Comment authorship is fixed when a comment is created. A walkthrough posted by
 `github-actions[bot]` *before* the App existed stays authored by
 `github-actions[bot]` even when the App edits it on a later review. That is
-expected: only comments the App creates show `shadow-sama-bot[bot]`. Check runs
-are created per commit, so the next commit gets an App-owned `shadow` run even
-on an old PR. To see App-authored comments on an old PR, post a new walkthrough
-(for example, delete the old marker comment and re-run, or open a fresh PR).
+expected: only comments the App creates show `shadow-sama-bot[bot]`. To see
+App-authored comments on an old PR, post a new walkthrough (for example, delete
+the old marker comment and re-run, or open a fresh PR).
+
+Check-run ownership is fixed without a new commit. A `shadow` run can only be
+PATCHed by the App that created it. With the App secrets present on an existing
+SHA, re-run the review (`@shadow review` or an Actions workflow re-run):
+shadow filters out runs owned by a different App, or leaves a foreign run in
+place when its PATCH returns `403`, and creates a fresh App-owned `shadow` run
+that completes normally. The old fallback-owned run remains in the Checks tab
+with its original conclusion, but the review no longer fails after posting.
 
 Then unset one secret (or test from a fork-free branch in a repo without the
 secrets) and confirm the fallback: the same PR reviews as
-`github-actions[bot]` with no other change.
+`github-actions[bot]` with no other change. On an existing SHA the fallback
+also leaves App-owned check runs alone and creates its own run if a PATCH is
+rejected.
 
 ## Rotation and removal
 

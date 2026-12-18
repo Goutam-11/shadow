@@ -5,7 +5,7 @@ name: shadow review
 #   secrets: inherit   # OPENCODE_API_KEY
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created]
   workflow_call:
@@ -51,6 +51,7 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
+          ISSUE_AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association }}
         run: |
           run=false
           number=""
@@ -62,8 +63,12 @@ jobs:
             issue_comment)
               if [ "$ISSUE_IS_PR" = "true" ]; then
                 number="$ISSUE_NUMBER"
-                head=$(gh api "repos/$REPO/pulls/$number" --jq '.head.repo.full_name')
-                if [ "$head" = "$REPO" ]; then run=true; fi
+                case "$ISSUE_AUTHOR_ASSOCIATION" in
+                  OWNER|MEMBER|COLLABORATOR)
+                    head=$(gh api "repos/$REPO/pulls/$number" --jq '.head.repo.full_name')
+                    if [ "$head" = "$REPO" ]; then run=true; fi
+                    ;;
+                esac
               fi
               ;;
           esac
@@ -259,6 +264,9 @@ jobs:
           SHADOW_SOURCE_REF: ${{ job.workflow_ref }}
           SHADOW_SEMGREP_FALLBACK: ${{ steps.semgrep-rules.outputs.fallback }}
           SHADOW_SEMGREP_SOURCE: ${{ steps.semgrep-rules.outputs.source }}
+          # Set only when the App token was minted, so the reporter can filter
+          # existing shadow check runs by owning App on an existing SHA.
+          SHADOW_CHECK_APP_ID: ${{ steps.app-token.outputs.token != '' && secrets.SHADOW_APP_ID || '' }}
         run: |
           if [ -f "$GITHUB_WORKSPACE/.shadow-src/src/action.ts" ]; then
             echo "resolved shadow source: $SHADOW_SOURCE_REPO@$SHADOW_SOURCE_SHA ($SHADOW_SOURCE_REF)"

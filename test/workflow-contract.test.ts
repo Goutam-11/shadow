@@ -25,6 +25,7 @@ interface Step {
 }
 
 interface Workflow {
+  on?: { pull_request?: { types?: string[] } };
   jobs: Record<string, { steps?: Step[] }>;
 }
 
@@ -130,6 +131,59 @@ describe("workflow contracts", () => {
       expect(step.env?.SHADOW_TESTS).toBeUndefined();
       expect(step.run ?? "").not.toMatch(/SHADOW_TESTS\s*=/);
     }
+  });
+
+  test("the review workflow triggers ready_for_review and exposes the check App id", () => {
+    const workflow = parsed("review.yml");
+    expect(workflow.on?.pull_request?.types).toContain("ready_for_review");
+    const run = stepNamed("Run shadow");
+    expect(run.env?.SHADOW_CHECK_APP_ID).toContain("secrets.SHADOW_APP_ID");
+  });
+
+  test("the guard rejects unauthorised commenters before the review runner starts", () => {
+    const guard = parsed("review.yml").jobs.guard?.steps?.find((step) => step.id === "decide");
+    if (guard?.run === undefined) throw new Error("guard step is missing");
+    const workspace = scratch();
+    const bin = join(workspace, "bin");
+    const log = join(workspace, "gh.log");
+    mkdirSync(bin, { recursive: true });
+    write(
+      join(bin, "gh"),
+      [
+        "#!/bin/sh",
+        `echo "$*" >> "${log}"`,
+        'echo "Goutam-11/shadow"',
+        "",
+      ].join("\n"),
+      0o755,
+    );
+    const unauthorisedOutput = join(workspace, "unauthorised.out");
+    const unauthorised = runScript(guard.run, workspace, {
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      GITHUB_OUTPUT: unauthorisedOutput,
+      EVENT_NAME: "issue_comment",
+      REPO: "Goutam-11/shadow",
+      ISSUE_NUMBER: "11",
+      ISSUE_IS_PR: "true",
+      ISSUE_AUTHOR_ASSOCIATION: "CONTRIBUTOR",
+    });
+    expect(unauthorised.status).toBe(0);
+    expect(readFileSync(unauthorisedOutput, "utf8")).toContain("run=false");
+    expect(readLog(log)).toBe("");
+
+    const authorOutput = join(workspace, "author.out");
+    const authorised = runScript(guard.run, workspace, {
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      GITHUB_OUTPUT: authorOutput,
+      EVENT_NAME: "issue_comment",
+      REPO: "Goutam-11/shadow",
+      ISSUE_NUMBER: "11",
+      ISSUE_IS_PR: "true",
+      ISSUE_AUTHOR_ASSOCIATION: "OWNER",
+    });
+    expect(authorised.status).toBe(0);
+    expect(readFileSync(authorOutput, "utf8")).toContain("run=true");
+    expect(readLog(log)).toContain("repos/Goutam-11/shadow/pulls/11");
   });
 
   test("pinned TypeScript is installed and SHADOW_TSC points at it", () => {

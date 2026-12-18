@@ -2,7 +2,7 @@ import { readHead } from "../git.ts";
 import type { Logger } from "../github.ts";
 import { reviewLocal } from "../review.ts";
 import { selectBase } from "./base.ts";
-import { CheckReporter, decideConclusion, loadAnnotations } from "./check.ts";
+import { CheckReporter, decideConclusion, loadAnnotations, postSkippedCheck } from "./check.ts";
 import {
   ActionError,
   classifyFailure,
@@ -33,6 +33,17 @@ export async function runReview(
     const guard = guardAgainstReview(pr, input.config);
     if (guard !== undefined) {
       log(`shadow skipped: ${guard}`);
+      if (headSha !== "") {
+        await postSkippedCheck({
+          client,
+          owner,
+          repo,
+          headSha,
+          reason: guard,
+          log,
+          ...(input.checkAppId === undefined ? {} : { appId: input.checkAppId }),
+        });
+      }
       return { code: 0, out: `skipped: ${guard}` };
     }
 
@@ -44,7 +55,14 @@ export async function runReview(
       );
     }
 
-    reporter = await CheckReporter.open(client, owner, repo, headSha, log);
+    reporter = await CheckReporter.open(
+      client,
+      owner,
+      repo,
+      headSha,
+      log,
+      input.checkAppId === undefined ? {} : { appId: input.checkAppId },
+    );
 
     const issueComments = await client.listIssueComments(owner, repo, number);
     const reviewComments = await client.listReviewComments(owner, repo, number);

@@ -422,4 +422,37 @@ describe("action describe and pr", () => {
     expect(result.code).toBe(0);
     expect(fake.pullRequestBodyUpdates).toBe(1);
   });
+
+  test("@shadow describe and ask honour the shadow:skip label without writing", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const fake = new FakeGitHub({
+      pr: {
+        ...prFor(repo, "<!-- shadow:describe -->\nold"),
+        labels: ["shadow:skip"],
+      },
+      files: [{ path: "src/install.ts", status: "modified" }],
+    });
+    const modelClient = {
+      complete: async () => {
+        throw new Error("the model must not run for a shadow:skip label");
+      },
+    };
+
+    for (const body of ["@shadow describe", "@shadow ask what changed?"]) {
+      const result = await runAction({
+        cwd: repo.root,
+        eventName: "issue_comment",
+        payload: commentPayload(body),
+        config: configWithToolsOff(repo.root),
+        client: fake,
+        modelClient,
+        log: () => {},
+      });
+      expect(result.code).toBe(0);
+      expect(result.out).toBe("skipped: shadow:skip label");
+    }
+    expect(fake.issueComments).toHaveLength(0);
+    expect(fake.pullRequestBodyUpdates).toBe(0);
+  });
 });
