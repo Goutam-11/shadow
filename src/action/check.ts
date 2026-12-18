@@ -128,8 +128,15 @@ export class CheckReporter {
       const existing = (await client.listCheckRuns(owner, repo, headSha))
         .filter((run) => run.name === CHECK_RUN_NAME)
         // A check run can only be patched by the App that created it. When the
-        // current App id is known, ignore runs owned by any other app.
-        .filter((run) => options.appId === undefined || run.app?.id === options.appId)
+        // current App id is known, ignore runs owned by a different app but
+        // keep an unattributed run as a candidate (PATCH still fails closed
+        // with 403 and creates a fresh run when it belongs to another app).
+        .filter(
+          (run) =>
+            options.appId === undefined ||
+            run.app == null ||
+            run.app.id === options.appId,
+        )
         .sort((left, right) => right.id - left.id)[0];
 
       if (existing !== undefined) {

@@ -872,6 +872,32 @@ describe("phase 3 — check runs and failure comments (issue #6)", () => {
     expect(fake.checkRuns.find((run) => run.id === 50)?.status).toBe("completed");
   });
 
+  test("a known App id still reuses an unattributed check run", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const pr = prFor(repo);
+    const ownApp = { id: 222, slug: "shadow-sama-bot", name: "shadow-sama" };
+    const existing: CheckRunInfo = {
+      id: 50,
+      name: "shadow",
+      status: "in_progress",
+      conclusion: null,
+      headSha: repo.headSha,
+      app: null,
+    };
+    const fake = new FakeGitHub({
+      pr,
+      files: changedFiles(),
+      checkRuns: [existing],
+      app: ownApp,
+    });
+
+    await runFixture({ repo, pr, fake, checkAppId: ownApp.id });
+
+    expect(fake.checkRunCreates).toBe(0);
+    expect(fake.checkRunUpdates.some((update) => update.id === 50)).toBe(true);
+  });
+
   test("shadow:skip label skips @shadow review with a neutral check and no comments", async () => {
     const repo = createCommittedFixtureRepo();
     cleanups.push(repo.cleanup);
@@ -911,6 +937,46 @@ describe("phase 3 — check runs and failure comments (issue #6)", () => {
     expect(fake.reviewComments).toHaveLength(0);
     expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: skipped");
     expect(fake.checkRuns[0]?.conclusion).toBe("neutral");
+  });
+
+  test("@shadow review posts a neutral check for closed and bot-authored PRs", async () => {
+    const repo = createCommittedFixtureRepo();
+    cleanups.push(repo.cleanup);
+    const cases: Array<{ pr: PullRequestInfo; reason: string }> = [
+      { pr: { ...prFor(repo), state: "closed" }, reason: "pull request is not open" },
+      {
+        pr: { ...prFor(repo), authorLogin: "dependabot[bot]", authorType: "Bot" },
+        reason: "PR author is a bot",
+      },
+    ];
+    for (const entry of cases) {
+      const fake = new FakeGitHub({ pr: entry.pr, files: changedFiles() });
+      const result = await runAction({
+        cwd: repo.root,
+        eventName: "issue_comment",
+        payload: {
+          action: "created",
+          repository: { full_name: "Goutam-11/shadow" },
+          issue: { number: 11, pull_request: {} },
+          comment: {
+            body: "@shadow review",
+            author_association: "OWNER",
+            user: { login: "Goutam-11", type: "User" },
+          },
+          sender: { login: "Goutam-11", type: "User" },
+        },
+        config: fixtureConfig(repo.root),
+        client: fake,
+        modelClient: recordedClient(),
+        log: () => {},
+      });
+      expect(result.code).toBe(0);
+      expect(result.out).toContain(entry.reason);
+      expect(fake.issueComments).toHaveLength(0);
+      expect(fake.checkRunCreates).toBe(1);
+      expect(fake.checkRuns[0]?.conclusion).toBe("neutral");
+      expect(fake.checkRunUpdates.at(-1)?.input.output?.title).toBe("shadow: skipped");
+    }
   });
 
   test("a failure posts a marker comment and a failed check; the next success resolves it", async () => {
